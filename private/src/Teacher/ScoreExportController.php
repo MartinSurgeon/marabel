@@ -216,7 +216,7 @@ HTML;
     // ── Simplified Portrait Table ──────────────────────────────────
 
     /**
-     * Builds the simplified table HTML (portrait): Name/ID, Indiv. Assignment, Project, Class Test, Exam.
+     * Builds the simplified table HTML (portrait): Name/ID, Class Test, Group Work, Project, Indiv. Assignment, Exam.
      */
     private function buildSimplifiedTable(array $students, array $sbaMap, array $examMap): string {
         $v = fn($x) => $x !== null && $x !== '' ? $this->fmt($x) : '';
@@ -229,10 +229,11 @@ HTML;
             $rows .= '<tr>';
             $rows .= '<td>' . ($i + 1) . '</td>';
             $rows .= '<td class="name-cell"><strong>' . htmlspecialchars($s['full_name']) . '</strong><br><small style="color:#555;">' . htmlspecialchars($s['student_id_number']) . '</small></td>';
-            $rows .= '<td>' . $v($sba['individual_test'] ?? null) . '</td>';
-            $rows .= '<td>' . $v($sba['project']         ?? null) . '</td>';
             $rows .= '<td>' . $v($sba['class_test']      ?? null) . '</td>';
-            $rows .= '<td>' . $v($exam['raw_score']      ?? null) . '</td>';
+            $rows .= '<td>' . $v($sba['group_work']       ?? null) . '</td>';
+            $rows .= '<td>' . $v($sba['project']          ?? null) . '</td>';
+            $rows .= '<td>' . $v($sba['individual_test']  ?? null) . '</td>';
+            $rows .= '<td>' . $v($exam['raw_score']       ?? null) . '</td>';
             $rows .= '</tr>' . "\n";
         }
 
@@ -243,10 +244,11 @@ HTML;
   <thead>
     <tr>
       <th style="width:30px;">#</th>
-      <th style="text-align:left; width:220px;">Student Name &amp; ID</th>
-      <th>Indiv. Assignment<br><small>(max 15)</small></th>
-      <th>Project Work<br><small>(max 15)</small></th>
+      <th style="text-align:left; width:200px;">Student Name &amp; ID</th>
       <th>Class Test<br><small>(max 15)</small></th>
+      <th>Group Work<br><small>(max 15)</small></th>
+      <th>Project Work<br><small>(max 15)</small></th>
+      <th>Indiv. Assignment<br><small>(max 15)</small></th>
       <th>Exam Score<br><small>(max 100)</small></th>
     </tr>
   </thead>
