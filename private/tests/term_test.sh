@@ -166,7 +166,8 @@ is "Decimal score shows as stored (12.5, not 12)" "$(grep -c 'value="12.5"' "$OU
 echo; echo "SUBJECT TEACHERS — progress bars count only complete students"
 # B8 English students have only Class Test (1 of 4 components). The old rule
 # (sub_total > 0) showed these cards as 100% SBA done.
-cards() { get subj /teacher/scores | tr '\n' ' ' | tr -s ' '; }
+# (tr -d '\r': templates checked out on Windows have CRLF line endings)
+cards() { get subj /teacher/scores | tr -d '\r' | tr '\n' ' ' | tr -s ' '; }
 C=$(cards)
 is "One component is not 'done': B8 English shows 0 of 2 complete" "$(grep -o '0 of 2 students have all 4 components · <span class="score-progress-warn">2 partly entered' <<< "$C" | wc -l)" "2"
 is "Fully entered B9 subjects show 5 of 5 complete" "$(grep -o '5 of 5 students have all 4 components' <<< "$C" | wc -l)" "2"
