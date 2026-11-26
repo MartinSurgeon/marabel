@@ -72,22 +72,27 @@ class PublishController {
                 -- Locked subject registrations
                 (SELECT COUNT(*) FROM class_subjects cs
                  WHERE cs.class_id = c.id AND cs.term_id = ? AND cs.is_locked = 1) AS locked_subjects,
-                -- Students who have at least one score entered
-                (SELECT COUNT(DISTINCT sba.student_id) FROM sba_component_scores sba
-                 INNER JOIN class_subjects cs ON cs.id = sba.class_subject_id
-                 WHERE cs.class_id = c.id AND sba.term_id = ?) AS students_with_scores
+                -- Complete score entries: student × subject with all 4 SBA
+                -- components and the exam score entered (0 counts as entered)
+                (SELECT COUNT(*) FROM class_subjects cs
+                 JOIN students s ON s.current_class_id = cs.class_id AND s.status = 'active' AND s.academic_year_id = ?
+                 JOIN sba_component_scores x ON x.student_id = s.id AND x.class_subject_id = cs.id AND x.term_id = cs.term_id
+                 JOIN exam_scores e ON e.student_id = s.id AND e.class_subject_id = cs.id AND e.term_id = cs.term_id
+                 WHERE cs.class_id = c.id AND cs.term_id = ?
+                   AND " . Guard::sbaCompleteSql('x') . " AND e.raw_score IS NOT NULL) AS complete_entries
              FROM classes c
              JOIN school_levels sl ON sl.id = c.level_id
              LEFT JOIN report_card_locks rcl ON (rcl.class_id = c.id AND rcl.term_id = ?)
              WHERE c.academic_year_id = ?
              ORDER BY sl.sort_order, c.class_name",
             [
-                $activeYear['id'],
-                $activeTerm['id'],
-                $activeTerm['id'],
-                $activeTerm['id'],
-                $activeTerm['id'],
-                $activeYear['id'],
+                $activeYear['id'],   // student_count
+                $activeTerm['id'],   // total_subjects
+                $activeTerm['id'],   // locked_subjects
+                $activeYear['id'],   // complete_entries: students this year
+                $activeTerm['id'],   // complete_entries: subjects this term
+                $activeTerm['id'],   // report_card_locks
+                $activeYear['id'],   // classes this year
             ]
         );
     }

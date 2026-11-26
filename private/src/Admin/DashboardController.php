@@ -107,9 +107,23 @@ class DashboardController {
                     FROM classes c 
                     WHERE c.academic_year_id = ?
                 ) as expected) as expected_scores,
-                (SELECT COUNT(*) FROM sba_component_scores WHERE term_id = ? AND (sub_total IS NOT NULL OR class_score IS NOT NULL)) as entered_sba,
-                (SELECT COUNT(*) FROM exam_scores WHERE term_id = ? AND (exam_score IS NOT NULL OR raw_score IS NOT NULL)) as entered_exam
-        ", [$activeYear['id'], $activeTerm['id'], $activeYear['id'], $activeTerm['id'], $activeTerm['id']]);
+                -- Complete entries only (all 4 SBA components / the exam score), counted
+                -- the same way as expected_scores: active students in their class this year.
+                (SELECT COUNT(*) FROM sba_component_scores x
+                   JOIN class_subjects cs ON cs.id = x.class_subject_id AND cs.term_id = x.term_id
+                   JOIN classes c ON c.id = cs.class_id AND c.academic_year_id = ?
+                   JOIN students s ON s.id = x.student_id AND s.current_class_id = cs.class_id
+                                  AND s.status = 'active' AND s.academic_year_id = ?
+                  WHERE x.term_id = ? AND " . Guard::sbaCompleteSql('x') . ") as entered_sba,
+                (SELECT COUNT(*) FROM exam_scores e
+                   JOIN class_subjects cs ON cs.id = e.class_subject_id AND cs.term_id = e.term_id
+                   JOIN classes c ON c.id = cs.class_id AND c.academic_year_id = ?
+                   JOIN students s ON s.id = e.student_id AND s.current_class_id = cs.class_id
+                                  AND s.status = 'active' AND s.academic_year_id = ?
+                  WHERE e.term_id = ? AND e.raw_score IS NOT NULL) as entered_exam
+        ", [$activeYear['id'], $activeTerm['id'], $activeYear['id'],
+            $activeYear['id'], $activeYear['id'], $activeTerm['id'],
+            $activeYear['id'], $activeYear['id'], $activeTerm['id']]);
 
         $gradingProgress = [
             'expected_scores' => (int)($progressStats['expected_scores'] ?? 0),

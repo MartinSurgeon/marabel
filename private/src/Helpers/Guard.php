@@ -31,6 +31,23 @@ class Guard {
         return ['ok' => true, 'value' => $value, 'message' => ''];
     }
 
+    /**
+     * SQL condition: this SBA row is complete — all four components entered.
+     * A score of 0 counts as entered; a blank (NULL) does not. Progress bars
+     * must use this, not sub_total > 0, which counts a student as done after
+     * just one component (and misses students who genuinely scored 0).
+     */
+    public static function sbaCompleteSql(string $alias): string {
+        return "({$alias}.individual_test IS NOT NULL AND {$alias}.group_work IS NOT NULL"
+             . " AND {$alias}.class_test IS NOT NULL AND {$alias}.project IS NOT NULL)";
+    }
+
+    /** SQL condition: at least one SBA component entered (complete or not). */
+    public static function sbaStartedSql(string $alias): string {
+        return "({$alias}.individual_test IS NOT NULL OR {$alias}.group_work IS NOT NULL"
+             . " OR {$alias}.class_test IS NOT NULL OR {$alias}.project IS NOT NULL)";
+    }
+
     /** True if the student is an active member of the class. */
     public static function studentInClass(int $studentId, int $classId): bool {
         return (bool)DB::queryValue(

@@ -229,7 +229,7 @@ $maxLabel = $a ? (float)$a['max_score'] : '';
     <?php foreach ($assignedBundles as $b):
         $total = (int)$b['student_count'];
         $done  = (int)$b['entered_count'];
-        $pct   = $total > 0 ? min(100, round($done / $total * 100)) : 0;
+        $pct   = $total > 0 ? (int)min(100, floor($done / $total * 100)) : 0;   // 100% only when all are in
     ?>
     <div class="card hover-lift" style="padding:0; overflow:hidden; border:1px solid var(--clr-border); display:flex; flex-direction:column;">
       <div style="padding:1.25rem 1.5rem; background:var(--clr-surface-2); border-bottom:1px solid var(--clr-border);">

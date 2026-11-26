@@ -102,9 +102,11 @@ $lockedCount     = count(array_filter($classes, fn($c) => !$c['is_published'] &&
     $students         = (int)$c['student_count'];
     $totalSubj        = (int)$c['total_subjects'];
     $lockedSubj       = (int)$c['locked_subjects'];
-    $studentsScored   = (int)($c['students_with_scores'] ?? 0);
+    $completeEntries  = (int)($c['complete_entries'] ?? 0);
+    $expectedEntries  = $students * $totalSubj;   // one full score line per student per subject
     $readiness        = ($totalSubj > 0) ? round(($lockedSubj / $totalSubj) * 100) : 0;
-    $scoreCoverage    = ($students > 0) ? round(($studentsScored / $students) * 100) : 0;
+    // Round down so a class is only shown as 100% when every score is in
+    $scoreCoverage    = ($expectedEntries > 0) ? (int)floor(($completeEntries / $expectedEntries) * 100) : 0;
     $isPublished      = (bool)($c['is_published'] ?? false);
     $isFullyLocked    = ($lockedSubj >= $totalSubj && $totalSubj > 0);
     $noStudents       = ($students === 0);
@@ -179,8 +181,9 @@ $lockedCount     = count(array_filter($classes, fn($c) => !$c['is_published'] &&
           <div style="font-size:9px; font-weight:700; color:var(--clr-text-muted); text-transform:uppercase; letter-spacing:0.04em;">Students</div>
         </div>
         <div style="background:var(--clr-surface-2); padding:0.625rem; border-radius:var(--radius-md); text-align:center;">
-          <div style="font-size:1rem; font-weight:800; color:<?= $scoreCoverage >= 80 ? 'var(--clr-success)' : ($scoreCoverage > 0 ? 'var(--clr-warning)' : 'var(--clr-danger)') ?>;"><?= $scoreCoverage ?>%</div>
-          <div style="font-size:9px; font-weight:700; color:var(--clr-text-muted); text-transform:uppercase; letter-spacing:0.04em;">Score Coverage</div>
+          <div style="font-size:1rem; font-weight:800; color:<?= $scoreCoverage >= 100 ? 'var(--clr-success)' : ($scoreCoverage > 0 ? 'var(--clr-warning)' : 'var(--clr-danger)') ?>;"
+               title="<?= $completeEntries ?> of <?= $expectedEntries ?> student-subject score lines have all 4 components and the exam"><?= $scoreCoverage ?>%</div>
+          <div style="font-size:9px; font-weight:700; color:var(--clr-text-muted); text-transform:uppercase; letter-spacing:0.04em;">Scores Complete</div>
         </div>
         <div style="background:var(--clr-surface-2); padding:0.625rem; border-radius:var(--radius-md); text-align:center;">
           <div style="font-size:1rem; font-weight:800; color:var(--clr-text);"><?= $totalSubj - $lockedSubj ?></div>

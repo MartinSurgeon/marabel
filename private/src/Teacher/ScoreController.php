@@ -262,7 +262,14 @@ class ScoreController
             // 2. Get subjects: Admins see all for the term, Teachers see only their assigned ones
             $isAdmin    = (Session::role() === 'admin');
             $whereSql   = $isAdmin ? "cs.term_id = ?" : "cs.teacher_id = ? AND cs.term_id = ?";
-            $queryParams = $isAdmin ? [$term['id'], $term['id'], $term['id']] : [$term['id'], $term['id'], $teacherId, $term['id']];
+            $queryParams = $isAdmin
+                ? [$term['id'], $term['id'], $term['id'], $term['id']]
+                : [$term['id'], $term['id'], $term['id'], $teacherId, $term['id']];
+
+            // A student counts as done only when every box is filled:
+            // all four SBA components / the exam score (0 is a real score).
+            $sbaComplete = Guard::sbaCompleteSql('scs');
+            $sbaStarted  = Guard::sbaStartedSql('scp');
 
             $assigned = DB::query(
                 "SELECT 
@@ -276,10 +283,14 @@ class ScoreController
                     (SELECT COUNT(*) FROM students st WHERE st.current_class_id = c.id AND st.status = 'active') as student_count,
                     (SELECT COUNT(*) FROM sba_component_scores scs
                      JOIN students st2 ON scs.student_id = st2.id AND st2.current_class_id = c.id AND st2.status = 'active'
-                     WHERE scs.class_subject_id = cs.id AND scs.term_id = ? AND scs.sub_total > 0) as sba_completed_count,
+                     WHERE scs.class_subject_id = cs.id AND scs.term_id = ? AND {$sbaComplete}) as sba_completed_count,
+                    (SELECT COUNT(*) FROM sba_component_scores scp
+                     JOIN students st4 ON scp.student_id = st4.id AND st4.current_class_id = c.id AND st4.status = 'active'
+                     WHERE scp.class_subject_id = cs.id AND scp.term_id = ? AND {$sbaStarted}
+                       AND NOT " . Guard::sbaCompleteSql('scp') . ") as sba_partial_count,
                     (SELECT COUNT(*) FROM exam_scores es
                      JOIN students st3 ON es.student_id = st3.id AND st3.current_class_id = c.id AND st3.status = 'active'
-                     WHERE es.class_subject_id = cs.id AND es.term_id = ? AND es.raw_score > 0) as exam_completed_count
+                     WHERE es.class_subject_id = cs.id AND es.term_id = ? AND es.raw_score IS NOT NULL) as exam_completed_count
                  FROM class_subjects cs
                  JOIN classes c ON cs.class_id = c.id
                  JOIN subjects s ON cs.subject_id = s.id

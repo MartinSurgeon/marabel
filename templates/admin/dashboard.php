@@ -12,9 +12,10 @@ $s = $stats ?? ['students' => 0, 'teachers' => 0, 'classes' => 0];
 
 // Safe calculations for progress bars
 $expected = (int)($gradingProgress['expected_scores'] ?? 0);
-$sbaPct   = $expected > 0 ? min(100, round(($gradingProgress['entered_sba'] / $expected) * 100)) : 0;
-$examPct  = $expected > 0 ? min(100, round(($gradingProgress['entered_exam'] / $expected) * 100)) : 0;
-$totalPct = $expected > 0 ? min(100, round((($gradingProgress['entered_sba'] + $gradingProgress['entered_exam']) / ($expected * 2)) * 100)) : 0;
+// Round down: 100% only when every expected score is in
+$sbaPct   = $expected > 0 ? (int)min(100, floor(($gradingProgress['entered_sba'] / $expected) * 100)) : 0;
+$examPct  = $expected > 0 ? (int)min(100, floor(($gradingProgress['entered_exam'] / $expected) * 100)) : 0;
+$totalPct = $expected > 0 ? (int)min(100, floor((($gradingProgress['entered_sba'] + $gradingProgress['entered_exam']) / ($expected * 2)) * 100)) : 0;
 
 // Checklist calculations
 $checklist  = $setupChecklist ?? [];

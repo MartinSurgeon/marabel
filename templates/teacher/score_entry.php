@@ -275,12 +275,14 @@ $base = defined('APP_BASE') ? APP_BASE : '';
     <div class="grid" style="grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1.5rem;">
       <?php foreach ($assignedBundles as $b): 
           $totalSt    = (int)$b['student_count'];
-          $sbaDone    = (int)$b['sba_completed_count'];
+          $sbaDone    = (int)$b['sba_completed_count'];   // all 4 components entered
+          $sbaPartly  = (int)($b['sba_partial_count'] ?? 0); // some, not all, entered
           $examDone   = (int)$b['exam_completed_count'];
           $isComplete = ($totalSt > 0 && $sbaDone >= $totalSt && $examDone >= $totalSt);
           
-          $sbaPercent  = ($totalSt > 0) ? min(100, round(($sbaDone  / $totalSt) * 100)) : 0;
-          $examPercent = ($totalSt > 0) ? min(100, round(($examDone / $totalSt) * 100)) : 0;
+          // Round down: 100% only when every student is done
+          $sbaPercent  = ($totalSt > 0) ? (int)min(100, floor(($sbaDone  / $totalSt) * 100)) : 0;
+          $examPercent = ($totalSt > 0) ? (int)min(100, floor(($examDone / $totalSt) * 100)) : 0;
       ?>
       <div class="card hover-lift animate-fade-in" style="padding:0; overflow:hidden; border:1px solid var(--clr-border); display:flex; flex-direction:column;">
         <div style="padding:1.5rem; background:var(--clr-surface-2); border-bottom:1px solid var(--clr-border);">
@@ -302,6 +304,12 @@ $base = defined('APP_BASE') ? APP_BASE : '';
             <div style="height:6px; background:var(--clr-border); border-radius:10px; overflow:hidden;">
               <div style="height:100%; width:<?= $sbaPercent ?>%; background:var(--clr-primary); border-radius:10px; transition:width 0.5s ease;"></div>
             </div>
+            <p class="score-progress-note">
+              <?= $sbaDone ?> of <?= $totalSt ?> students have all 4 components
+              <?php if ($sbaPartly > 0): ?>
+                · <span class="score-progress-warn"><?= $sbaPartly ?> partly entered</span>
+              <?php endif; ?>
+            </p>
           </div>
 
           <div>
@@ -312,6 +320,7 @@ $base = defined('APP_BASE') ? APP_BASE : '';
             <div style="height:6px; background:var(--clr-border); border-radius:10px; overflow:hidden;">
               <div style="height:100%; width:<?= $examPercent ?>%; background:var(--clr-primary-300); border-radius:10px; transition:width 0.5s ease;"></div>
             </div>
+            <p class="score-progress-note"><?= $examDone ?> of <?= $totalSt ?> students have an exam score</p>
           </div>
         </div>
 
@@ -350,6 +359,10 @@ $base = defined('APP_BASE') ? APP_BASE : '';
 
 <!-- ── Custom Styles for Grid ─────────────────────────────────── -->
 <style>
+/* Plain-language count under each progress bar on the subject cards */
+.score-progress-note { margin:.45rem 0 0; font-size:12px; line-height:1.4; color:var(--clr-text-muted); }
+.score-progress-warn { color:#b45309; font-weight:600; }
+
 .table-sba input.score-input {
   width: 100%;
   display: block;
