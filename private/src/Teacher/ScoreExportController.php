@@ -182,8 +182,10 @@ class ScoreExportController {
         $pageSize = ($layout === 'full') ? 'A4 landscape' : 'A4 portrait';
         return <<<CSS
         body  { font-family: Arial, sans-serif; font-size: 9pt; margin: 20px; }
-        h2    { font-size: 13pt; margin: 0 0 3px; font-weight: 900; }
+        h2    { font-size: 15pt; margin: 0 0 4px; font-weight: 900; }
         p     { font-size: 9pt; margin: 2px 0; }
+        .meta-primary { font-size: 12pt; margin: 3px 0; line-height: 1.35; color: #111; }
+        .meta-secondary { font-size: 8.5pt; color: #555; margin: 2px 0 6px; }
         table { width: 100%; border-collapse: collapse; margin-top: 10px; }
         th, td { border: 1px solid #000; padding: 4px 6px; text-align: center; font-size: 8.5pt; }
         th    { background: #f0f0f0; font-weight: bold; }
@@ -207,9 +209,9 @@ CSS;
         $generated  = date('d M Y, g:i A');
         return <<<HTML
 <h2>{$schoolName}</h2>
-<p><strong>Class:</strong> {$class} &nbsp;&nbsp; <strong>Subject:</strong> {$subject}</p>
-<p><strong>Term:</strong> {$term} &nbsp;&nbsp; <strong>Academic Year:</strong> {$year}</p>
-<p><strong>Generated:</strong> {$generated}</p>
+<p class="meta-primary"><strong>Class:</strong> {$class} &nbsp;&nbsp;&nbsp;&nbsp; <strong>Subject:</strong> {$subject}</p>
+<p class="meta-primary"><strong>Term:</strong> {$term} &nbsp;&nbsp;&nbsp;&nbsp; <strong>Academic Year:</strong> {$year}</p>
+<p class="meta-secondary"><strong>Generated:</strong> {$generated}</p>
 HTML;
     }
 
