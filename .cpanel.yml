@@ -1,0 +1,38 @@
+---
+# What cPanel does on "Deploy HEAD Commit"
+# (cPanel -> Git Version Control -> Manage -> Pull or Deploy).
+# Every update: click "Update from Remote" FIRST, then "Deploy HEAD Commit".
+#
+# cPanel keeps its copy of the project in /home/rmgrbkkc/repositories/ubs.
+# The live site runs from /home/rmgrbkkc/ubs. These tasks copy the code from
+# the first to the second: every file in one go, index.php last.
+#
+# Never touched by a deploy (not in Git, or excluded below):
+#   private/config/database.local.php   the live database login (REQUIRED)
+#   .htaccess                           the live copy may hold cPanel's own lines
+#   uploads/  vendor/  error_log        the server's own files
+# Never copied to the server: the spreadsheets, CSVs, SQL dumps and notes in
+# the project root, private/tests/, the Zenoph SDK examples, editor settings.
+# Nothing is ever deleted from the live folder.
+#
+# Database updates (private/database/*.sql) are NOT run here: run them in
+# phpMyAdmin. Admin -> System Check lists any that are missing, and shows
+# which version is live.
+#
+# cPanel runs these tasks one after another in ONE shell, so every path is
+# written in full and no task changes folder.
+deployment:
+  tasks:
+    - 'echo "Deploying: $(git -C /home/rmgrbkkc/repositories/ubs log -1 --format="%h %s")"'
+    # Stop before changing anything if the live database login file is missing:
+    # without it the site would try to log in as root and every page would fail.
+    - 'if [ ! -f /home/rmgrbkkc/ubs/private/config/database.local.php ]; then echo "STOPPED: create /home/rmgrbkkc/ubs/private/config/database.local.php first. Nothing was changed."; exit 1; fi'
+    # Back up the live code first, so a bad deploy can be undone. Keeps the last 5.
+    - '/bin/mkdir -p /home/rmgrbkkc/deploy-backups && /bin/tar -czf /home/rmgrbkkc/deploy-backups/ubs-$(date +%Y%m%d-%H%M%S).tar.gz -C /home/rmgrbkkc --exclude=ubs/uploads --exclude=ubs/vendor --exclude=error_log --exclude="*.sql" --exclude="*.zip" --exclude="*.tar.gz" ubs && echo "Backup saved in /home/rmgrbkkc/deploy-backups" || echo "WARNING: the backup did not complete"'
+    - '/bin/ls -1t /home/rmgrbkkc/deploy-backups/ubs-*.tar.gz 2>/dev/null | /usr/bin/tail -n +6 | /usr/bin/xargs -r /bin/rm -f'
+    # Copy the code: everything except index.php ...
+    - 'test -f /home/rmgrbkkc/ubs/private/config/database.local.php && test -f /home/rmgrbkkc/repositories/ubs/index.php && git -C /home/rmgrbkkc/repositories/ubs -c tar.umask=0022 archive --format=tar HEAD | /bin/tar -x -C /home/rmgrbkkc/ubs --anchored --no-wildcards-match-slash --exclude=index.php --exclude=.cpanel.yml --exclude=.gitignore --exclude=.htaccess --exclude=.agents --exclude=.vscode --exclude=private/tests --exclude="*.sql" --exclude="*.csv" --exclude="*.xlsx" --exclude="*.md" --exclude="composer.*" --exclude="zenoph.notify-*"'
+    # ... then index.php, so no page uses the new routing before its files are there.
+    - 'test -f /home/rmgrbkkc/ubs/private/config/database.local.php && git -C /home/rmgrbkkc/repositories/ubs -c tar.umask=0022 archive --format=tar HEAD index.php | /bin/tar -x -C /home/rmgrbkkc/ubs'
+    # Record which version is live (shown on Admin -> System Check).
+    - 'test -f /home/rmgrbkkc/ubs/private/config/database.local.php && echo "$(git -C /home/rmgrbkkc/repositories/ubs log -1 --format="%h %s") (deployed $(date "+%d %b %Y %H:%M"))" > /home/rmgrbkkc/ubs/private/deployed.txt && echo "Live now: $(cat /home/rmgrbkkc/ubs/private/deployed.txt)"'

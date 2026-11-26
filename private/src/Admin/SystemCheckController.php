@@ -119,7 +119,12 @@ class SystemCheckController {
 
     /** @return array<int, array{label: string, value: string, ok: bool}> */
     private function server(): array {
+        // Written by .cpanel.yml on every Git deploy
+        $deployFile = PRIVATE_PATH . '/deployed.txt';
+        $deployed   = is_readable($deployFile) ? trim((string)file_get_contents($deployFile)) : '';
+
         return [
+            ['label' => 'Live version', 'value' => $deployed !== '' ? $deployed : 'Not deployed from Git yet (files uploaded by hand)', 'ok' => true],
             ['label' => 'PHP version', 'value' => PHP_VERSION, 'ok' => version_compare(PHP_VERSION, '8.1.0', '>=')],
             ['label' => 'PDO MySQL extension', 'value' => extension_loaded('pdo_mysql') ? 'Installed' : 'Missing', 'ok' => extension_loaded('pdo_mysql')],
             ['label' => 'Multibyte text (mbstring)', 'value' => extension_loaded('mbstring') ? 'Installed' : 'Missing', 'ok' => extension_loaded('mbstring')],
