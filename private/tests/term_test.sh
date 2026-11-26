@@ -163,6 +163,16 @@ put subj $Y $ENG9 project 12.5 > /dev/null
 get subj "/teacher/scores?id=$ENG9" > "$OUT/grid.html"
 is "Decimal score shows as stored (12.5, not 12)" "$(grep -c 'value="12.5"' "$OUT/grid.html")" "1"
 
+echo; echo "SUBJECT TEACHERS — progress bars count only complete students"
+# B8 English students have only Class Test (1 of 4 components). The old rule
+# (sub_total > 0) showed these cards as 100% SBA done.
+cards() { get subj /teacher/scores | tr '\n' ' ' | tr -s ' '; }
+C=$(cards)
+is "One component is not 'done': B8 English shows 0 of 2 complete" "$(grep -o '0 of 2 students have all 4 components · <span class="score-progress-warn">2 partly entered' <<< "$C" | wc -l)" "2"
+is "Fully entered B9 subjects show 5 of 5 complete" "$(grep -o '5 of 5 students have all 4 components' <<< "$C" | wc -l)" "2"
+for f in group_work project individual_test; do put subj $E8 $ENG8A $f 0 >/dev/null; done
+is "A score of 0 counts as entered (1 of 2 complete, 1 partly)" "$(grep -o '1 of 2 students have all 4 components · <span class="score-progress-warn">1 partly entered' <<< "$(cards)" | wc -l)" "1"
+
 echo; echo "SUBJECT TEACHERS — Mock 1"
 form admin /admin/assessments _action=assessment_store term_id=$TM assessment_type=mock title="Mock 1" max_score=50
 MOCK=$(q "SELECT id FROM assessments WHERE term_id=$TM AND title='Mock 1'")
@@ -183,6 +193,10 @@ is "Clearing a rating stores NULL, not 0" "$(q "SELECT IFNULL(conduct_character,
 is "Form teacher cannot edit a child in another class" "$(succeeded "$(ft $E8 teacher_remark 'not my class')")" "0"
 R=$(ft 999999 teacher_remark x)
 case "$R" in *SQLSTATE*) ok "No raw database error shown to teachers" 0 "$R";; *) ok "No raw database error shown to teachers" 1;; esac
+LONG=$(printf 'a%.0s' $(seq 1 301))
+is "A remark over 300 characters is rejected" "$(succeeded "$(ft $K teacher_remark "$LONG")")" "0"
+get form "/teacher/class?id=$C9A" > "$OUT/class.html"
+is "Class teacher page has the quick-remark picker" "$(grep -c 'id="remark-picker"' "$OUT/class.html")" "1"
 
 echo; echo "ADMIN — headmaster remarks, lock, publish"
 get admin "/admin/remarks?class_id=$C9A" > "$OUT/remarks.html"
@@ -190,6 +204,12 @@ is "Remarks class list shows each class once (current year only)" "$(grep -c '<o
 DUPES=$(tr '\n' ' ' < "$OUT/remarks.html" | grep -oE '<option value="[0-9]+"[^>]*>[^<]*' | sed -E 's/<option value="[0-9]+"[^>]*>//; s/\s+/ /g' | sort | uniq -d | wc -l)
 is "No duplicate class names in the remarks list" "$DUPES" "0"
 for st in $K $AM $Y $AB $KW; do ajax admin "/admin/remarks?class_id=$C9A" student_id=$st field=headmaster_remark value="Aim higher." >/dev/null; done
+is "Headteacher page has the quick-remark picker" "$(grep -c 'id="remark-picker"' "$OUT/remarks.html")" "1"
+hm() { ajax admin "/admin/remarks?class_id=$C9A" student_id=0 field=save_predefined value="$1"; }
+is "Headteacher can save a custom quick remark" "$(succeeded "$(hm 'Keep reading every day.')")" "1"
+is "…stored as a headteacher remark" "$(q "SELECT COUNT(*) FROM predefined_remarks WHERE category='headmaster' AND content='Keep reading every day.'")" "1"
+hm 'Recommended for promotion.' > /dev/null
+is "A built-in quick remark is not saved again" "$(q "SELECT COUNT(*) FROM predefined_remarks WHERE content='Recommended for promotion.'")" "0"
 
 for c in $C9A $C8A $C8B; do form admin /admin/publish _action=lock_class class_id=$c term_id=$TM; form admin /admin/publish _action=publish_class class_id=$c term_id=$TM send_sms=0; done
 is "Publishing works" "$(q "SELECT COUNT(*) FROM report_card_locks WHERE term_id=$TM AND is_published=1")" "3"
@@ -248,7 +268,7 @@ is "A checked message is stamped so the next click moves on" "$(q "SELECT status
 echo; echo "EVERY PAGE OPENS (admin, subject teacher, form teacher)"
 BAD=""
 for p in /admin /admin/years /admin/transition /admin/classes /admin/subjects /admin/teachers /admin/students \
-         /admin/import /admin/export /admin/publish /admin/settings /admin/sms /admin/promotions /admin/remarks \
+         /admin/import /admin/export /admin/publish /admin/settings /admin/sms /admin/promotions /admin/remarks /admin/system-check \
          /admin/assessments "/admin/publish/print?class_id=$C9A&term_id=$TM" "/assessments/results?assessment=$MOCK&class=$C9A" \
          /teacher /teacher/scores "/teacher/scores?id=$ENG9" /teacher/import /teacher/reports /teacher/assessments \
          "/report?student=$K&term=$TM" /profile/password; do
