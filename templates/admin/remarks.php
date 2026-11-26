@@ -1,138 +1,172 @@
 <?php
 /**
- * Headmaster Terminal Remarks Template
+ * Terminal Remarks (headteacher's comments)
+ *
+ * Pick a class, read each class teacher's remark, then type or choose the
+ * headteacher's comment. Same layout and picker as the class teacher's page:
+ * templates/layout/remarks_ui.php, assets/css/remarks.css, assets/js/remarks.js.
  */
 
 $pageTitle = 'Terminal Remarks';
 include __DIR__ . '/../layout/header.php';
+require_once __DIR__ . '/../layout/remarks_ui.php';
 
-global $activeTerm, $classList, $studentList, $predefinedRemarks, $selectedClassId;
-$base = defined('APP_BASE') ? APP_BASE : '';
+global $activeTerm, $classList, $studentList, $remarkGroups, $selectedClassId, $selectedClass, $resultsLocked;
+$base      = defined('APP_BASE') ? APP_BASE : '';
+$h         = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+$classes   = $classList ?? [];
+$students  = $studentList ?? [];
+$total     = count($students);
+$locked    = !empty($resultsLocked);
+$maxLen    = RemarkBank::MAX_LENGTH;
+$className = $selectedClass ? trim($selectedClass['class_name'] . ' ' . ($selectedClass['section'] ?? '')) : '';
+
+$done = 0;
+foreach ($students as $s) {
+    if (trim((string)($s['headmaster_remark'] ?? '')) !== '') $done++;
+}
+$pct = $total ? round($done / $total * 100) : 0;
 ?>
+<?= remark_assets() ?>
 
-<!-- ── Page Header ────────────────────────────────────────────── -->
-<div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
+<!-- ── Page header ───────────────────────────────────────────── -->
+<div class="mc-head">
   <div>
-    <h1 class="m-0" style="font-size:var(--text-2xl); font-weight:800; letter-spacing:-0.03em; color:var(--clr-text);">
-      Terminal Remarks
-    </h1>
-    <p class="text-muted m-0" style="font-size:var(--text-sm);">
-      Add Headmaster/Headteacher remarks to student report cards for <strong><?= htmlspecialchars($activeTerm['year_name'] . ' ' . $activeTerm['name']) ?></strong>.
-    </p>
+    <h1 class="mc-title">Terminal Remarks</h1>
+    <p class="mc-sub">Headteacher's comments for report cards · <?= $h($activeTerm['year_name'] . ' ' . $activeTerm['name']) ?></p>
   </div>
-  
-  <div id="save-indicator" class="flex items-center gap-2 px-4 py-2 rounded-full border border-transparent transition-all" style="font-size:12px; font-weight:700;">
-  </div>
+  <div id="save-indicator" class="mc-indicator" role="status" aria-live="polite"></div>
 </div>
 
-<!-- ── Filters ────────────────────────────────────────────────── -->
-<div class="card mb-6" style="padding:1.5rem; border:1px solid var(--clr-border);">
-    <form method="GET" action="<?= $base ?>/admin/remarks" class="flex flex-wrap gap-4 items-end">
-        <div class="form-group mb-0" style="flex:1; min-width:300px;">
-            <label class="form-label" style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.04em; color:var(--clr-text-muted);">Select Classroom</label>
-            <select name="class_id" class="form-control" onchange="this.form.submit()" style="height:42px;">
-                <option value="">— Choose a Class —</option>
-                <?php foreach ($classList as $c): ?>
-                    <option value="<?= $c['id'] ?>" <?= $selectedClassId == $c['id'] ? 'selected' : '' ?>>
-                        <?= htmlspecialchars($c['class_name'] . ' ' . ($c['section'] ?? '')) ?> (<?= htmlspecialchars($c['level_name']) ?>)
-                    </option>
-                <?php endforeach; ?>
-            </select>
-        </div>
-        <button type="submit" class="btn btn-primary" style="height:42px; padding:0 1.5rem;">Load Students</button>
-    </form>
-</div>
+<!-- ── Class picker ──────────────────────────────────────────── -->
+<form method="GET" action="<?= $base ?>/admin/remarks" class="card mc-filter">
+  <div class="form-group">
+    <label class="form-label" for="class-select">Class</label>
+    <select id="class-select" name="class_id" class="form-control" onchange="this.form.submit()">
+      <option value="">Choose a class…</option>
+      <?php foreach ($classes as $c):
+          $cName    = trim($c['class_name'] . ' ' . ($c['section'] ?? ''));
+          $cTotal   = (int)$c['student_count'];
+          $cDone    = (int)$c['done_count'];
+          $progress = $cTotal === 0 ? 'no students' : ($cDone >= $cTotal ? '✓ all done' : $cDone . ' of ' . $cTotal . ' done');
+      ?>
+      <option value="<?= (int)$c['id'] ?>" <?= $selectedClassId == $c['id'] ? 'selected' : '' ?>>
+        <?= $h($cName) ?> (<?= $h($c['level_name']) ?>) — <?= $h($progress) ?>
+      </option>
+      <?php endforeach; ?>
+    </select>
+  </div>
+  <button type="submit" class="btn btn-secondary">Open class</button>
+</form>
 
 <?php if (!$selectedClassId): ?>
-<div class="card flex flex-col items-center justify-center" style="padding:6rem 2rem; text-align:center; border-style:dashed;">
-  <div style="background:var(--clr-surface-2); padding:2rem; border-radius:var(--radius-full); margin-bottom:2rem;">
-     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" width="64" height="64" style="color:var(--clr-primary-300)"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
-  </div>
-  <h2 style="font-weight:800; color:var(--clr-text); margin-bottom:.5rem;">Select a Class to Begin</h2>
-  <p class="text-muted" style="max-width:320px; margin:0 auto;">Choose a classroom from the list above to start adding terminal remarks.</p>
+<div class="card mc-empty">
+  <div class="mc-empty-icon"><?= remark_icon('class', 32) ?></div>
+  <h2>Choose a class to start</h2>
+  <p>Pick a class above. You will see each class teacher's remark next to the box for your comment, and can choose from ready-made remarks.</p>
 </div>
 
-<?php elseif (empty($studentList)): ?>
-<div class="card flex flex-col items-center justify-center" style="padding:6rem 2rem; text-align:center; border-style:dashed; background:var(--clr-surface-2);">
-  <h2 style="font-weight:800; color:var(--clr-text);">No students found</h2>
-  <p class="text-muted">There are no active students in the selected classroom.</p>
+<?php elseif (!$total): ?>
+<div class="card mc-empty">
+  <h2>No students in <?= $h($className) ?></h2>
+  <p>There are no active students in this class yet.</p>
 </div>
 
 <?php else: ?>
-<!-- ── Remarks Table ────────────────────────────────────────── -->
-<div class="card" style="padding:0; overflow:hidden; border:1px solid var(--clr-border);">
-  <div style="overflow-x:auto;">
-    <table class="table-management" style="width:100%; border-collapse:collapse; min-width:900px;">
-      <thead style="background:var(--clr-surface-2); box-shadow:0 1px 0 var(--clr-border);">
+
+<?php if ($locked): ?>
+<div class="alert alert-warning mc-locked" role="note">
+  <?= remark_icon('lock', 18) ?>
+  <div>
+    <strong>Results for <?= $h($className) ?> are published, so these remarks are read-only.</strong><br>
+    Unpublish the class under Publish Reports if a comment needs changing.
+  </div>
+</div>
+<?php endif; ?>
+
+<!-- ── Progress + how-to ──────────────────────────────────────── -->
+<section class="card mc-summary is-single" aria-label="Progress for <?= $h($className) ?>">
+  <div class="mc-progress">
+    <div class="mc-progress-top">
+      <span class="mc-progress-label">Comments written · <?= $h($className) ?></span>
+      <span class="mc-progress-value"><strong id="count-remarks"><?= $done ?></strong> of <?= $total ?></span>
+    </div>
+    <div class="mc-bar" aria-hidden="true"><span id="bar-remarks" style="width:<?= $pct ?>%"></span></div>
+  </div>
+  <?php if (!$locked): ?>
+  <p class="mc-hint">
+    <?= remark_icon('info', 18) ?>
+    <span>Read the class teacher's remark, then tap <strong>Choose a remark</strong> or type your own comment. Everything saves automatically.</span>
+  </p>
+  <?php endif; ?>
+</section>
+
+<!-- ── Students ───────────────────────────────────────────────── -->
+<div class="card mc-card">
+  <div class="mc-scroll">
+    <table class="mc-table">
+      <caption class="mc-sr">Class teacher's remarks and headteacher's comments for <?= $h($className) ?></caption>
+      <thead>
         <tr>
-          <th style="width:50px; text-align:center; padding:1rem;">#</th>
-          <th style="width:200px; text-align:left; padding:1rem;">Student Name</th>
-          <th style="text-align:left; padding:1rem;">Final Remarks</th>
-          <th style="width:90px; text-align:center; padding:1rem;">Preview</th>
+          <th scope="col" class="mc-col-num">#</th>
+          <th scope="col" class="mc-col-student">Student</th>
+          <th scope="col" class="mc-col-context">Class teacher's remark</th>
+          <th scope="col">Headteacher's comment</th>
+          <th scope="col" class="mc-col-preview"><span class="mc-sr">Report card</span></th>
         </tr>
       </thead>
       <tbody>
-        <?php foreach ($studentList as $index => $s): ?>
-        <tr data-student-id="<?= $s['id'] ?>" class="manage-row hover:bg-slate-50 transition-colors">
-          <td style="text-align:center; color:var(--clr-text-muted); font-size:12px;"><?= $index + 1 ?></td>
-          <td style="padding:0.75rem 1rem;">
-            <div style="font-weight:700; color:var(--clr-text); font-size:14px;"><?= htmlspecialchars($s['full_name']) ?></div>
-            <div style="font-size:10px; color:var(--clr-text-muted); font-weight:600;"><?= $s['student_id_number'] ?></div>
+        <?php foreach ($students as $i => $s):
+            $sid      = (int)$s['id'];
+            $teacher  = trim((string)($s['teacher_remark'] ?? ''));
+            $head     = (string)($s['headmaster_remark'] ?? '');
+        ?>
+        <tr class="manage-row" data-student-id="<?= $sid ?>" data-student-name="<?= $h($s['full_name']) ?>">
+          <td class="mc-num"><?= $i + 1 ?></td>
+
+          <td class="mc-student">
+            <div class="mc-name"><?= $h($s['full_name']) ?></div>
+            <div class="mc-id"><?= $h($s['student_id_number']) ?></div>
           </td>
-          
-          <?php $isTeacher = Session::role() === 'teacher'; ?>
-          <?php $isAdmin   = Session::role() === 'admin'; ?>
-          
 
-
-          <td style="padding:0.5rem 1rem;">
-            <?php if ($isTeacher): ?>
-               <!-- General Remark for Teacher -->
-               <div style="display:flex; gap:0.25rem; align-items:flex-start; margin-bottom:8px;">
-                  <div style="flex:1; position:relative;">
-                    <textarea class="manage-input" data-field="teacher_remark" 
-                              rows="1" placeholder="General Teacher remark..."
-                              style="width:100%; border:1px solid var(--clr-border); border-radius:6px; padding:6px; font-size:12px; height:36px; resize:vertical; display:block;"><?= htmlspecialchars($s['teacher_remark'] ?? '') ?></textarea>
-                  </div>
-                  <button type="button" class="btn btn-ghost btn-xs" onclick="openRemarkPicker(this, 'teacher')" title="Select General Template" style="padding:4px; height:34px; width:30px; color:var(--clr-primary);">
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="16" height="16"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
-                  </button>
-               </div>
-               <div style="font-size:10px; color:var(--clr-text-muted); font-style:italic;">
-                  Headmaster: <?= $s['headmaster_remark'] ? htmlspecialchars($s['headmaster_remark']) : 'Pending...' ?>
-               </div>
+          <td class="mc-context">
+            <span class="mc-label">Class teacher's remark</span>
+            <?php if ($teacher !== ''): ?>
+              <p class="mc-context-text"><?= $h($teacher) ?></p>
             <?php else: ?>
-               <!-- Headmaster's Remark for Admin -->
-               <div style="display:flex; gap:0.25rem; align-items:flex-start;">
-                 <div style="flex:1; position:relative;">
-                   <textarea class="manage-input" data-field="headmaster_remark" 
-                             rows="1" placeholder="Enter headmaster remark..."
-                             style="width:100%; border:1px solid var(--clr-border); border-radius:6px; padding:6px; font-size:12px; height:36px; resize:vertical; display:block;"><?= htmlspecialchars($s['headmaster_remark'] ?? '') ?></textarea>
-                 </div>
-                 <div style="display:flex; flex-direction:column; gap:4px;">
-                   <button type="button" class="btn btn-ghost btn-xs" title="Quick Select Remark"
-                           onclick="openRemarkPicker(this, 'headmaster')"
-                           style="padding:4px; height:28px; width:28px; color:var(--clr-primary);">
-                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="16" height="16"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
-                   </button>
-                   <button type="button" class="btn btn-ghost btn-xs btn-save-predefined" title="Save this remark for future use"
-                           onclick="saveAsPredefined(this)"
-                           style="padding:4px; height:28px; width:28px; color:var(--clr-success); display:none;">
-                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="16" height="16"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/></svg>
-                   </button>
-                 </div>
-               </div>
-               <div style="font-size:10px; color:var(--clr-text-muted); margin-top:4px; font-style:italic;">
-                 Teacher: <?= $s['teacher_remark'] ? htmlspecialchars($s['teacher_remark']) : 'None' ?>
-               </div>
+              <p class="mc-context-text mc-context-none">Not written yet</p>
             <?php endif; ?>
           </td>
 
-          <td style="text-align:center; padding:1rem;">
-            <a href="<?= $base ?>/report?student=<?= $s['id'] ?>&term=<?= $activeTerm['id'] ?>" 
-               target="_blank" class="btn btn-ghost btn-sm" title="Preview Report Card"
-               style="padding:8px; color:var(--clr-primary);">
-              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="20" height="20"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+          <td class="mc-remark">
+            <label class="mc-label" for="rem-<?= $sid ?>">Headteacher's comment</label>
+            <textarea id="rem-<?= $sid ?>" rows="2" maxlength="<?= $maxLen ?>"
+                      class="mc-input mc-remark-input manage-input" data-field="headmaster_remark" data-remark
+                      aria-describedby="rem-<?= $sid ?>-status"
+                      placeholder="<?= $locked ? 'No comment' : 'Type a comment, or choose one below' ?>"
+                      <?= $locked ? 'disabled' : '' ?>><?= $h($head) ?></textarea>
+            <?php if (!$locked): ?>
+            <div class="mc-actions">
+              <button type="button" class="btn btn-secondary mc-pick-btn" data-action="pick"
+                      aria-haspopup="dialog" aria-controls="remark-picker">
+                <?= remark_icon('remark', 18) ?> Choose a remark
+              </button>
+              <button type="button" class="btn btn-ghost btn-sm mc-keep-btn" data-action="keep" hidden
+                      title="Add this comment to the quick list for next time">
+                <?= remark_icon('bookmark', 14) ?> <span class="mc-keep-text">Save to quick remarks</span>
+              </button>
+              <span class="mc-count" aria-live="polite"></span>
+            </div>
+            <?php endif; ?>
+            <span class="mc-status" id="rem-<?= $sid ?>-status" aria-live="polite"></span>
+          </td>
+
+          <td class="mc-preview">
+            <a href="<?= $base ?>/report?student=<?= $sid ?>&amp;term=<?= (int)$activeTerm['id'] ?>"
+               target="_blank" rel="noopener" class="mc-preview-link"
+               title="Preview report card"
+               aria-label="Preview report card for <?= $h($s['full_name']) ?> (opens in a new tab)">
+              <?= remark_icon('eye', 20) ?><span class="mc-preview-text">Report</span>
             </a>
           </td>
         </tr>
@@ -141,189 +175,18 @@ $base = defined('APP_BASE') ? APP_BASE : '';
     </table>
   </div>
 </div>
-<?php endif; ?>
 
-<style>
-.manage-input {
-    border: 1px solid var(--clr-border);
-    border-radius: 6px;
-    padding: 8px;
-    font-size: 14px;
-    background: white;
-    transition: all 0.2s;
-}
-.manage-input:focus {
-    border-color: var(--clr-primary);
-    box-shadow: 0 0 0 3px rgba(var(--clr-primary-rgb), 0.1);
-    outline: none;
-}
-.manage-row td { border-bottom: 1px solid var(--clr-border); }
-.manage-row.saving { background: rgba(var(--clr-primary-rgb), 0.05); }
-.manage-row.error { background: rgba(var(--clr-danger-rgb), 0.05); }
-.remark-item:hover { background: var(--clr-surface-2); color: var(--clr-primary) !important; }
-</style>
-
+<?php if (!$locked): ?>
+<?php render_remark_picker($remarkGroups ?? [], RemarkBank::savedLabel('headmaster')); ?>
 <script>
-const CONFIG = {
-    classId: <?= (int)$selectedClassId ?>,
-    termId: <?= (int)$activeTerm['id'] ?>,
-    base: '<?= $base ?>',
-    csrf: '<?= CSRF::token() ?>',
-    predefined: <?= json_encode($predefinedRemarks ?? []) ?>
-};
-
-document.addEventListener('DOMContentLoaded', () => {
-    const inputs = document.querySelectorAll('.manage-input');
-    const indicator = document.getElementById('save-indicator');
-    let saveQueue = 0;
-
-    function updateIndicator(status, message) {
-        if (!indicator) return;
-        if (status === 'saving') {
-            indicator.style.color = 'var(--clr-primary)';
-            indicator.style.background = 'rgba(var(--clr-primary-rgb), 0.1)';
-            indicator.innerHTML = `Saving...`;
-        } else if (status === 'saved') {
-            indicator.style.color = 'var(--clr-success)';
-            indicator.style.background = 'rgba(22, 163, 74, 0.1)';
-            indicator.innerHTML = `✓ Saved`;
-            setTimeout(() => { if(saveQueue === 0) indicator.style.opacity = '0.5'; }, 2000);
-        } else if (status === 'error') {
-            indicator.style.color = 'var(--clr-danger)';
-            indicator.style.background = 'rgba(var(--clr-danger-rgb), 0.1)';
-            indicator.innerHTML = `⚠ Error: ${message}`;
-            indicator.style.opacity = '1';
-        }
-    }
-
-    inputs.forEach(input => {
-        input.addEventListener('input', (e) => {
-            const btn = e.target.closest('td').querySelector('.btn-save-predefined');
-            const val = e.target.value.trim();
-            btn.style.display = (val.length > 5 && !CONFIG.predefined.includes(val)) ? 'flex' : 'none';
-        });
-
-        input.addEventListener('change', async (e) => {
-            const field = e.target.dataset.field;
-            const value = e.target.value;
-            const row = e.target.closest('.manage-row');
-            const studentId = row.dataset.studentId;
-            await performSave(studentId, field, value, row);
-        });
-    });
-
-    window.openRemarkPicker = function(btn, category = 'headmaster') {
-        const textarea = btn.closest('td').querySelector('textarea');
-        const modalId = 'modal-remark-picker';
-        let modal = document.getElementById(modalId);
-        
-        if (!modal) {
-            modal = document.createElement('div');
-            modal.id = modalId;
-            modal.className = 'modal-backdrop';
-            modal.innerHTML = `
-                <div class="modal w-full max-w-lg mx-4">
-                    <div class="modal-header">
-                        <h3 class="modal-title" id="remark-modal-title">Select Template</h3>
-                        <button class="modal-close" onclick="closeModal('${modalId}')">&times;</button>
-                    </div>
-                    <div class="modal-body" style="padding:0;">
-                        <div id="remark-list" style="max-height:400px; overflow-y:auto;"></div>
-                    </div>
-                </div>`;
-            document.body.appendChild(modal);
-        }
-
-        const list = modal.querySelector('#remark-list');
-        const studentId = textarea.closest('tr').dataset.studentId;
-        const field = textarea.dataset.field;
-
-        modal.querySelector('#remark-modal-title').textContent = `Select ${category.charAt(0).toUpperCase() + category.slice(1)} Template`;
-        const templates = CONFIG.predefined[category] || [];
-
-        list.innerHTML = templates.map(rem => `
-            <div class="remark-item" onclick="selectRemark('${studentId}', '${field}', \`${rem.replace(/`/g, '\\`')}\`)" 
-                 style="padding:1rem 1.5rem; border-bottom:1px solid var(--clr-border); cursor:pointer; font-size:13px; font-weight:600; color:var(--clr-text);">
-                ${rem}
-            </div>
-        `).join('') || '<div style="padding:2rem; text-align:center; color:var(--clr-text-muted);">No templates saved for this category yet.</div>';
-
-        openModal(modalId);
-    };
-
-    window.selectRemark = async function(studentId, field, text) {
-        const row = document.querySelector(`.manage-row[data-student-id="${studentId}"]`);
-        const textarea = row.querySelector(`textarea[data-field="${field}"]`);
-        textarea.value = text;
-        closeModal('modal-remark-picker');
-        
-        const saveBtn = row.querySelector('.btn-save-predefined');
-        if (saveBtn) saveBtn.style.display = 'none';
-
-        await performSave(studentId, field, text, row);
-    };
-
-    window.saveAsPredefined = async function(btn) {
-        const textarea = btn.closest('div').querySelector('textarea');
-        const content = textarea.value.trim();
-        const category = textarea.dataset.field.replace('_remark', '');
-        if (!content) return;
-        btn.disabled = true;
-
-        try {
-            const formData = new FormData();
-            formData.append('field', 'save_predefined');
-            formData.append('value', content);
-            formData.append('category', category);
-            formData.append('student_id', '0');
-            formData.append('_csrf_token', CONFIG.csrf);
-
-            const response = await fetch(`${CONFIG.base}/admin/remarks`, {
-                method: 'POST',
-                body: formData,
-                headers: { 'X-Requested-With': 'XMLHttpRequest' }
-            });
-
-            if (response.ok) {
-                CONFIG.predefined.push(content);
-                btn.style.display = 'none';
-                updateIndicator('saved');
-            }
-        } catch (e) {} finally { btn.disabled = false; }
-    };
-
-    async function performSave(studentId, field, value, row) {
-        saveQueue++;
-        updateIndicator('saving');
-        row.classList.add('saving');
-        try {
-            const formData = new FormData();
-            formData.append('student_id', studentId);
-            formData.append('field', field);
-            formData.append('value', value);
-            formData.append('_csrf_token', CONFIG.csrf);
-
-            const response = await fetch(`${CONFIG.base}/admin/remarks`, {
-                method: 'POST',
-                body: formData,
-                headers: { 'X-Requested-With': 'XMLHttpRequest' }
-            });
-            const result = await response.json();
-            saveQueue--;
-            if (result.success) {
-                row.classList.remove('saving');
-                if (saveQueue === 0) updateIndicator('saved');
-            } else {
-                row.classList.add('error');
-                updateIndicator('error', result.message);
-            }
-        } catch (err) {
-            saveQueue--;
-            row.classList.add('error');
-            updateIndicator('error', 'Connection lost');
-        }
-    }
-});
+document.addEventListener('DOMContentLoaded', () => RemarkSheet.init({
+  endpoint: <?= json_encode($base . '/admin/remarks?class_id=' . (int)$selectedClassId, JSON_HEX_TAG | JSON_UNESCAPED_SLASHES) ?>,
+  csrf:     <?= json_encode(CSRF::token(), JSON_HEX_TAG) ?>,
+  maxLen:   <?= $maxLen ?>,
+  total:    <?= $total ?>,
+}));
 </script>
+<?php endif; ?>
+<?php endif; ?>
 
 <?php include __DIR__ . '/../layout/footer.php'; ?>

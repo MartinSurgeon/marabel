@@ -1,98 +1,163 @@
 <?php
 /**
- * Class Management Template (Attendance & Remarks)
+ * Class Management Template (Attendance & Class Teacher's Remarks)
+ *
+ * Desktop: one table row per student.  Phones (≤768px): one card per student.
+ * Remarks can be typed, or picked from the grouped quick-remark sheet.
+ * Shared look and behaviour: templates/layout/remarks_ui.php,
+ * assets/css/remarks.css and assets/js/remarks.js.
  */
 
-$pageTitle = 'Class Management';
+$pageTitle = 'Attendance & Remarks';
 include __DIR__ . '/../layout/header.php';
+require_once __DIR__ . '/../layout/remarks_ui.php';
 
-global $activeTerm, $targetClass, $studentList, $attData, $remData;
-$base = defined('APP_BASE') ? APP_BASE : '';
+global $activeTerm, $targetClass, $studentList, $attData, $remData, $remarkGroups, $resultsLocked;
+$base       = defined('APP_BASE') ? APP_BASE : '';
+$h          = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+$totalDays  = (int)$activeTerm['total_school_days'];
+$className  = trim($targetClass['class_name'] . ' ' . ($targetClass['section'] ?? ''));
+$total      = count($studentList);
+$locked     = !empty($resultsLocked);
+$maxLen     = RemarkBank::MAX_LENGTH;
+
+// Progress counts for the summary
+$remarksDone = 0;
+$attDone     = 0;
+foreach ($studentList as $s) {
+    if (trim((string)($remData[$s['id']]['teacher_remark'] ?? '')) !== '') $remarksDone++;
+    if (($attData[$s['id']] ?? null) !== null && $attData[$s['id']] !== '') $attDone++;
+}
+$pct = fn(int $n) => $total ? round($n / $total * 100) : 0;
 ?>
+<?= remark_assets() ?>
 
-<!-- ── Header ────────────────────────────────────────────── -->
-<div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
-  <div>
-    <div class="flex items-center gap-2 mb-1">
-      <a href="<?= $base ?>/teacher" class="btn btn-ghost btn-xs" style="padding:4px; margin-left:-8px;">
-        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" width="16" height="16"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
-      </a>
-      <h1 class="m-0" style="font-size:var(--text-2xl); font-weight:800; letter-spacing:-0.03em; color:var(--clr-text);">
-        Attendance & Remarks
-      </h1>
+<!-- ── Page header ───────────────────────────────────────────── -->
+<div class="mc-head">
+  <div class="mc-head-main">
+    <a href="<?= $base ?>/teacher" class="mc-back" aria-label="Back to dashboard"><?= remark_icon('back', 18) ?></a>
+    <div>
+      <h1 class="mc-title">Attendance &amp; Remarks</h1>
+      <p class="mc-sub">
+        <strong><?= $h($className) ?></strong>
+        <span aria-hidden="true">·</span>
+        <?= $h($activeTerm['year_name'] . ' ' . $activeTerm['name']) ?>
+      </p>
     </div>
-    <p class="text-muted m-0" style="font-size:var(--text-sm);">
-      Class: <strong><?= htmlspecialchars($targetClass['class_name'] . ' ' . ($targetClass['section'] ?? '')) ?></strong> 
-      · Term: <strong><?= htmlspecialchars($activeTerm['year_name'] . ' ' . $activeTerm['name']) ?></strong>
-    </p>
   </div>
-  
-  <div id="save-indicator" class="flex items-center gap-2 px-4 py-2 rounded-full border border-transparent transition-all" style="font-size:12px; font-weight:700;">
-     <!-- Dynamically filled by JS -->
-  </div>
+  <div id="save-indicator" class="mc-indicator" role="status" aria-live="polite"></div>
 </div>
 
-<!-- ── Management Grid ────────────────────────────────────── -->
-<div class="card" style="padding:0; overflow:hidden; border:1px solid var(--clr-border);">
-  <div style="overflow-x:auto;">
-    <table class="table-management" style="width:100%; border-collapse:collapse; min-width:1100px;">
-      <thead style="background:var(--clr-surface-2); box-shadow:0 1px 0 var(--clr-border);">
+<?php if ($locked): ?>
+<div class="alert alert-warning mc-locked" role="note">
+  <?= remark_icon('lock', 18) ?>
+  <div>
+    <strong>Results for <?= $h($className) ?> are published, so this page is read-only.</strong><br>
+    Ask the admin to unpublish the class if a remark or attendance figure needs changing.
+  </div>
+</div>
+<?php endif; ?>
+
+<?php if (!$total): ?>
+<div class="card mc-empty">
+  <h2>No students in this class yet</h2>
+  <p>When the admin adds active students to <?= $h($className) ?>, they will appear here for attendance and remarks.</p>
+</div>
+<?php else: ?>
+
+<!-- ── Progress + how-to ──────────────────────────────────────── -->
+<section class="card mc-summary" aria-label="Progress for this class">
+  <div class="mc-progress">
+    <div class="mc-progress-top">
+      <span class="mc-progress-label">Remarks written</span>
+      <span class="mc-progress-value"><strong id="count-remarks"><?= $remarksDone ?></strong> of <?= $total ?></span>
+    </div>
+    <div class="mc-bar" aria-hidden="true"><span id="bar-remarks" style="width:<?= $pct($remarksDone) ?>%"></span></div>
+  </div>
+  <div class="mc-progress">
+    <div class="mc-progress-top">
+      <span class="mc-progress-label">Attendance entered</span>
+      <span class="mc-progress-value"><strong id="count-att"><?= $attDone ?></strong> of <?= $total ?></span>
+    </div>
+    <div class="mc-bar" aria-hidden="true"><span id="bar-att" style="width:<?= $pct($attDone) ?>%"></span></div>
+  </div>
+  <?php if (!$locked): ?>
+  <p class="mc-hint">
+    <?= remark_icon('info', 18) ?>
+    <span>Tap <strong>Choose a remark</strong> to pick a ready-made remark, or type your own. Everything saves automatically.</span>
+  </p>
+  <?php endif; ?>
+</section>
+
+<!-- ── Students ───────────────────────────────────────────────── -->
+<div class="card mc-card">
+  <div class="mc-scroll">
+    <table class="mc-table">
+      <caption class="mc-sr">Attendance and class teacher's remarks for <?= $h($className) ?></caption>
+      <thead>
         <tr>
-          <th style="width:50px; text-align:center; padding:1rem;">#</th>
-          <th style="width:230px; text-align:left; padding:1rem; position:sticky; left:0; background:inherit; z-index:11; border-right:1px solid var(--clr-border);">Student Name</th>
-          <th style="width:105px; text-align:center; padding:1rem;">Attendance (<?= $activeTerm['total_school_days'] ?>)</th>
-          <th style="text-align:left; padding:1rem;">Teacher Remarks</th>
-          <th style="width:90px; text-align:center; padding:1rem;">Preview</th>
+          <th scope="col" class="mc-col-num">#</th>
+          <th scope="col" class="mc-col-student">Student</th>
+          <th scope="col" class="mc-col-att">Days present <span class="mc-th-sub">of <?= $totalDays ?></span></th>
+          <th scope="col">Class teacher's remark</th>
+          <th scope="col" class="mc-col-preview"><span class="mc-sr">Report card</span></th>
         </tr>
       </thead>
       <tbody>
-        <?php foreach ($studentList as $index => $s): 
-            $rem = $remData[$s['id']] ?? [];
-            $daysPresent = $attData[$s['id']] ?? '';
+        <?php foreach ($studentList as $i => $s):
+            $sid    = (int)$s['id'];
+            $remark = (string)($remData[$sid]['teacher_remark'] ?? '');
+            $days   = $attData[$sid] ?? '';
         ?>
-        <tr data-student-id="<?= $s['id'] ?>" class="manage-row hover:bg-slate-50 transition-colors">
-          <td style="text-align:center; color:var(--clr-text-muted); font-size:12px;"><?= $index + 1 ?></td>
-          <td style="padding:0.75rem 1rem; position:sticky; left:0; background:white; z-index:5; border-right:1px solid var(--clr-border);">
-            <div style="font-weight:700; color:var(--clr-text); font-size:14px;"><?= htmlspecialchars($s['full_name']) ?></div>
-            <div style="font-size:10px; color:var(--clr-text-muted); font-weight:600;"><?= $s['student_id_number'] ?></div>
-          </td>
-          
-          <td style="padding:0.5rem 0.75rem;">
-            <input type="number" min="0" max="<?= $activeTerm['total_school_days'] ?>" 
-                   class="manage-input" data-field="days_present" 
-                   value="<?= $daysPresent ?>" 
-                   style="width:80px; text-align:center; margin:0 auto; display:block;">
-          </td>
-          
+        <tr class="manage-row" data-student-id="<?= $sid ?>" data-student-name="<?= $h($s['full_name']) ?>">
+          <td class="mc-num"><?= $i + 1 ?></td>
 
-          
-          <td style="padding:0.5rem 1rem;">
-            <div style="display:flex; gap:0.25rem; align-items:flex-start;">
-              <div style="flex:1; position:relative;">
-                <textarea class="manage-input" data-field="teacher_remark" 
-                          rows="1" placeholder="Enter general remark..."
-                          style="width:100%; border:1px solid var(--clr-border); border-radius:6px; padding:6px; font-size:12px; height:36px; resize:vertical; display:block;"><?= htmlspecialchars($rem['teacher_remark'] ?? '') ?></textarea>
-              </div>
-              <div style="display:flex; flex-direction:column; gap:4px;">
-                <button type="button" class="btn btn-ghost btn-xs" title="Quick Select Remark"
-                        onclick="openRemarkPicker(this, 'teacher')"
-                        style="padding:4px; height:28px; width:28px; color:var(--clr-primary);">
-                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="16" height="16"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
-                </button>
-                <button type="button" class="btn btn-ghost btn-xs btn-save-predefined" title="Save this remark for future use"
-                        onclick="saveAsPredefined(this)"
-                        style="padding:4px; height:28px; width:28px; color:var(--clr-success); display:none;">
-                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="16" height="16"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/></svg>
-                </button>
-              </div>
+          <td class="mc-student">
+            <div class="mc-name"><?= $h($s['full_name']) ?></div>
+            <div class="mc-id"><?= $h($s['student_id_number']) ?></div>
+          </td>
+
+          <td class="mc-att">
+            <div class="mc-att-field">
+              <label class="mc-label" for="att-<?= $sid ?>">Days present <span class="mc-label-sub">of <?= $totalDays ?></span></label>
+              <input id="att-<?= $sid ?>" type="number" inputmode="numeric" pattern="[0-9]*"
+                     min="0" max="<?= $totalDays ?>" step="1"
+                     class="mc-input mc-att-input manage-input" data-field="days_present"
+                     aria-describedby="att-<?= $sid ?>-status"
+                     value="<?= $h($days) ?>" <?= $locked ? 'disabled' : '' ?>>
             </div>
+            <span class="mc-status" id="att-<?= $sid ?>-status" aria-live="polite"></span>
           </td>
 
-          <td style="text-align:center; padding:1rem;">
-            <a href="<?= $base ?>/report?student=<?= $s['id'] ?>&term=<?= $activeTerm['id'] ?>" 
-               target="_blank" class="btn btn-ghost btn-sm" title="Preview Report Card"
-               style="padding:8px; color:var(--clr-primary);">
-              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="20" height="20"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+          <td class="mc-remark">
+            <label class="mc-label" for="rem-<?= $sid ?>">Class teacher's remark</label>
+            <textarea id="rem-<?= $sid ?>" rows="2" maxlength="<?= $maxLen ?>"
+                      class="mc-input mc-remark-input manage-input" data-field="teacher_remark" data-remark
+                      aria-describedby="rem-<?= $sid ?>-status"
+                      placeholder="<?= $locked ? 'No remark' : 'Type a remark, or choose one below' ?>"
+                      <?= $locked ? 'disabled' : '' ?>><?= $h($remark) ?></textarea>
+            <?php if (!$locked): ?>
+            <div class="mc-actions">
+              <button type="button" class="btn btn-secondary mc-pick-btn" data-action="pick"
+                      aria-haspopup="dialog" aria-controls="remark-picker">
+                <?= remark_icon('remark', 18) ?> Choose a remark
+              </button>
+              <button type="button" class="btn btn-ghost btn-sm mc-keep-btn" data-action="keep" hidden
+                      title="Add this remark to the quick list so any teacher can pick it next time">
+                <?= remark_icon('bookmark', 14) ?> <span class="mc-keep-text">Save to quick remarks</span>
+              </button>
+              <span class="mc-count" aria-live="polite"></span>
+            </div>
+            <?php endif; ?>
+            <span class="mc-status" id="rem-<?= $sid ?>-status" aria-live="polite"></span>
+          </td>
+
+          <td class="mc-preview">
+            <a href="<?= $base ?>/report?student=<?= $sid ?>&amp;term=<?= (int)$activeTerm['id'] ?>"
+               target="_blank" rel="noopener" class="mc-preview-link"
+               title="Preview report card"
+               aria-label="Preview report card for <?= $h($s['full_name']) ?> (opens in a new tab)">
+              <?= remark_icon('eye', 20) ?><span class="mc-preview-text">Report</span>
             </a>
           </td>
         </tr>
@@ -101,223 +166,19 @@ $base = defined('APP_BASE') ? APP_BASE : '';
     </table>
   </div>
 </div>
+<?php endif; ?>
 
-<style>
-.manage-input {
-    border: 1px solid var(--clr-border);
-    border-radius: 6px;
-    padding: 8px;
-    font-size: 14px;
-    background: white;
-    transition: all 0.2s;
-}
-.manage-input:focus {
-    border-color: var(--clr-primary);
-    box-shadow: 0 0 0 3px rgba(var(--clr-primary-rgb), 0.1);
-    outline: none;
-}
-.manage-row td { border-bottom: 1px solid var(--clr-border); }
-.manage-row.saving { background: rgba(var(--clr-primary-rgb), 0.05); }
-.manage-row.error { background: rgba(var(--clr-danger-rgb), 0.05); }
-</style>
-
+<?php if ($total && !$locked): ?>
+<?php render_remark_picker($remarkGroups ?? [], RemarkBank::savedLabel('teacher')); ?>
 <script>
-const CONFIG = {
-    classId: <?= (int)$targetClass['id'] ?>,
-    termId: <?= (int)$activeTerm['id'] ?>,
-    base: '<?= $base ?>',
-    csrf: '<?= CSRF::token() ?>',
-    predefined: <?= json_encode($predefinedRemarks ?? []) ?>
-};
-
-document.addEventListener('DOMContentLoaded', () => {
-    const inputs = document.querySelectorAll('.manage-input');
-    const indicator = document.getElementById('save-indicator');
-    let saveQueue = 0;
-
-    function updateIndicator(status, message) {
-        if (status === 'saving') {
-            indicator.style.color = 'var(--clr-primary)';
-            indicator.style.background = 'rgba(var(--clr-primary-rgb), 0.1)';
-            indicator.innerHTML = `<svg class="animate-spin" viewBox="0 0 24 24" fill="none" width="14" height="14" style="border:2px solid currentColor; border-top-color:transparent; border-radius:50%;"></svg> Saving...`;
-        } else if (status === 'saved') {
-            indicator.style.color = 'var(--clr-success)';
-            indicator.style.background = 'rgba(22, 163, 74, 0.1)';
-            indicator.innerHTML = `✓ Saved`;
-            setTimeout(() => { if(saveQueue === 0) indicator.style.opacity = '0.5'; }, 2000);
-        } else if (status === 'error') {
-            indicator.style.color = 'var(--clr-danger)';
-            indicator.style.background = 'rgba(var(--clr-danger-rgb), 0.1)';
-            indicator.innerHTML = `⚠ Error: ${message}`;
-            indicator.style.opacity = '1';
-        }
-    }
-
-    inputs.forEach(input => {
-        input.addEventListener('input', (e) => {
-            if (e.target.dataset.field === 'teacher_remark') {
-                const btn = e.target.closest('td').querySelector('.btn-save-predefined');
-                const val = e.target.value.trim();
-                btn.style.display = (val.length > 5 && !CONFIG.predefined.includes(val)) ? 'flex' : 'none';
-            }
-        });
-
-        input.addEventListener('change', async (e) => {
-            const field = e.target.dataset.field;
-            const value = e.target.value;
-            const row = e.target.closest('.manage-row');
-            const studentId = row.dataset.studentId;
-            
-            await performSave(studentId, field, value, row);
-        });
-    });
-
-    window.openRemarkPicker = function(btn, category = 'teacher') {
-        const textarea = btn.closest('td').querySelector('textarea');
-        const modalId = 'modal-remark-picker';
-        let modal = document.getElementById(modalId);
-        
-        if (!modal) {
-            modal = document.createElement('div');
-            modal.id = modalId;
-            modal.className = 'modal-backdrop';
-            modal.innerHTML = `
-                <div class="modal w-full max-w-lg mx-4">
-                    <div class="modal-header">
-                        <h3 class="modal-title" id="remark-modal-title">Select Template</h3>
-                        <button class="modal-close" onclick="closeModal('${modalId}')">&times;</button>
-                    </div>
-                    <div class="modal-body" style="padding:0;">
-                        <input type="hidden" id="target-textarea-id" value="">
-                        <input type="hidden" id="target-student-id" value="">
-                        <div id="remark-list" style="max-height:400px; overflow-y:auto;"></div>
-                    </div>
-                </div>`;
-            document.body.appendChild(modal);
-        }
-
-        const list = modal.querySelector('#remark-list');
-        const studentId = textarea.closest('tr').dataset.studentId;
-        const field = textarea.dataset.field;
-        
-        modal.querySelector('#remark-modal-title').textContent = `Select ${category.charAt(0).toUpperCase() + category.slice(1)} Template`;
-        
-        const templates = CONFIG.predefined[category] || [];
-
-        list.innerHTML = templates.map(rem => `
-            <div class="remark-item" onclick="selectRemark('${studentId}', '${field}', \`${rem.replace(/`/g, '\\`')}\`)" 
-                 style="padding: 1.25rem 1.5rem; border-bottom: 1px solid var(--clr-border); cursor: pointer; font-size: 16px; font-weight: 600; color: var(--clr-text); line-height: 1.4;">
-                ${rem}
-            </div>
-        `).join('') || '<div style="padding: 3rem 2rem; text-align: center; color: var(--clr-text-muted); font-size: 15px;">No templates saved for this category yet.</div>';
-
-        openModal(modalId);
-    };
-
-    window.selectRemark = async function(studentId, field, text) {
-        const row = document.querySelector(`.manage-row[data-student-id="${studentId}"]`);
-        const textarea = row.querySelector(`textarea[data-field="${field}"]`);
-        textarea.value = text;
-        closeModal('modal-remark-picker');
-        
-        // Hide save button if it's the general remark field
-        const saveBtn = row.querySelector('.btn-save-predefined');
-        if (saveBtn) saveBtn.style.display = 'none';
-
-        await performSave(studentId, field, text, row);
-    };
-
-    window.saveAsPredefined = async function(btn) {
-        const textarea = btn.closest('td').querySelector('textarea');
-        const content = textarea.value.trim();
-        if (!content) return;
-
-        btn.disabled = true;
-        btn.style.opacity = '0.5';
-
-        try {
-            const formData = new FormData();
-            formData.append('field', 'save_predefined');
-            formData.append('value', content);
-            formData.append('student_id', '0'); // ignored
-            formData.append('_csrf_token', CONFIG.csrf);
-
-            const response = await fetch(`${CONFIG.base}/teacher/class?id=${CONFIG.classId}`, {
-                method: 'POST',
-                body: formData,
-                headers: { 'X-Requested-With': 'XMLHttpRequest' }
-            });
-
-            if (response.ok) {
-                CONFIG.predefined.push(content);
-                btn.style.display = 'none';
-                updateIndicator('saved');
-            }
-        } catch (e) {} finally {
-            btn.disabled = false;
-            btn.style.opacity = '1';
-        }
-    };
-
-    async function performSave(studentId, field, value, row) {
-        saveQueue++;
-        updateIndicator('saving');
-        row.classList.add('saving');
-        row.classList.remove('error');
-
-        try {
-            const formData = new FormData();
-            formData.append('student_id', studentId);
-            formData.append('field', field);
-            formData.append('value', value);
-            formData.append('_csrf_token', CONFIG.csrf);
-
-            const response = await fetch(`${CONFIG.base}/teacher/class?id=${CONFIG.classId}`, {
-                method: 'POST',
-                body: formData,
-                headers: { 'X-Requested-With': 'XMLHttpRequest' }
-            });
-
-            if (!response.ok) throw new Error(`Server ${response.status}`);
-            const result = await response.json();
-            saveQueue--;
-
-            if (result.success) {
-                row.classList.remove('saving');
-                if (saveQueue === 0) updateIndicator('saved');
-            } else {
-                row.classList.remove('saving');
-                row.classList.add('error');
-                updateIndicator('error', result.message || 'Failed to save');
-            }
-        } catch (err) {
-            saveQueue--;
-            row.classList.remove('saving');
-            row.classList.add('error');
-            updateIndicator('error', err.message || 'Connection lost');
-        }
-    }
-});
+document.addEventListener('DOMContentLoaded', () => RemarkSheet.init({
+  endpoint:  <?= json_encode($base . '/teacher/class?id=' . (int)$targetClass['id'], JSON_HEX_TAG | JSON_UNESCAPED_SLASHES) ?>,
+  csrf:      <?= json_encode(CSRF::token(), JSON_HEX_TAG) ?>,
+  maxLen:    <?= $maxLen ?>,
+  total:     <?= $total ?>,
+  totalDays: <?= $totalDays ?>,
+}));
 </script>
-
-<style>
-.remark-item:hover { background: var(--clr-surface-2); color: var(--clr-primary) !important; }
-
-/* Mobile Optimizations for Remark Picker */
-@media (max-width: 640px) {
-    .remark-item {
-        padding: 1.5rem 1.25rem !important; /* Larger touch area */
-        font-size: 17px !important; /* Even larger for readability */
-    }
-    #modal-remark-picker .modal-title {
-        font-size: 1.4rem;
-    }
-    #modal-remark-picker .modal-close {
-        width: 42px;
-        height: 42px;
-        font-size: 1.5rem;
-    }
-}
-</style>
+<?php endif; ?>
 
 <?php include __DIR__ . '/../layout/footer.php'; ?>

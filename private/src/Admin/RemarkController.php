@@ -1,27 +1,31 @@
 <?php
 /**
- * Headmaster Remark Controller
- * Allows bulk addition of headmaster remarks to report cards.
+ * Terminal Remarks Controller (headteacher's comments)
+ *
+ * The headteacher picks a class, reads each class teacher's remark and adds
+ * their own comment, typed or chosen from the quick-remark picker.
  */
+
+require_once PRIVATE_PATH . '/src/Helpers/RemarkBank.php';
 
 class RemarkController {
 
     public function handle(): void {
-        // Session::requireRole('admin');
+        Session::requireRole('admin');
 
         $classId = (int)($_GET['class_id'] ?? 0);
-        
-        // 1. Get Active Term
+
+        // 1. Active term (or the latest one if none is active)
         $term = DB::queryOne("
-            SELECT t.*, ay.year_name 
+            SELECT t.*, ay.year_name
             FROM terms t
             JOIN academic_years ay ON t.academic_year_id = ay.id
             WHERE t.is_active = 1 LIMIT 1
         ");
         if (!$term) {
             $term = DB::queryOne("
-                SELECT t.*, ay.year_name 
-                FROM terms t 
+                SELECT t.*, ay.year_name
+                FROM terms t
                 JOIN academic_years ay ON t.academic_year_id = ay.id
                 ORDER BY t.id DESC LIMIT 1
             ");
@@ -33,26 +37,37 @@ class RemarkController {
 
         // Handle AJAX save
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_SERVER['HTTP_X_REQUESTED_WITH'])) {
-            $this->handleAjax($term['id']);
+            $this->handleAjax((int)$term['id']);
             exit;
         }
 
-        // 2. Fetch Classes for dropdown
-        // Only the term's own academic year, so each class appears once
+        // 2. Classes for the picker, with how many head's remarks are done.
+        //    Only the term's own academic year, so each class appears once.
         $classes = DB::query("
-            SELECT c.id, c.class_name, c.section, sl.name as level_name
+            SELECT c.id, c.class_name, c.section, sl.name AS level_name,
+                   (SELECT COUNT(*) FROM students s
+                    WHERE s.current_class_id = c.id AND s.status = 'active') AS student_count,
+                   (SELECT COUNT(*) FROM students s
+                    JOIN student_remarks r ON r.student_id = s.id AND r.term_id = ?
+                    WHERE s.current_class_id = c.id AND s.status = 'active'
+                      AND TRIM(IFNULL(r.headmaster_remark, '')) <> '') AS done_count
             FROM classes c
             JOIN school_levels sl ON sl.id = c.level_id
             WHERE c.academic_year_id = ?
             ORDER BY sl.sort_order, c.class_name, c.section
-        ", [$term['academic_year_id']]);
+        ", [$term['id'], $term['academic_year_id']]);
 
-        // 3. If class selected, fetch students and remarks
+        $selected = null;
+        foreach ($classes as $c) {
+            if ((int)$c['id'] === $classId) $selected = $c;
+        }
+
+        // 3. Students of the chosen class with both remarks
         $students = [];
-        if ($classId) {
+        if ($selected) {
             $students = DB::query("
-                SELECT s.id, s.full_name, s.student_id_number, 
-                       r.teacher_remark, r.headmaster_remark, r.conduct_character, r.attitude
+                SELECT s.id, s.full_name, s.student_id_number,
+                       r.teacher_remark, r.headmaster_remark
                 FROM students s
                 LEFT JOIN student_remarks r ON r.student_id = s.id AND r.term_id = ?
                 WHERE s.current_class_id = ? AND s.status = 'active'
@@ -60,43 +75,51 @@ class RemarkController {
             ", [$term['id'], $classId]);
         }
 
-        // 4. Fetch Predefined remarks for all categories
-        $predefined = DB::query(
-            "SELECT content, category FROM predefined_remarks ORDER BY is_system DESC, content ASC"
-        );
-        $groupedPredefined = [];
-        foreach ($predefined as $p) {
-            $groupedPredefined[$p['category']][] = $p['content'];
-        }
-
-        global $activeTerm, $classList, $studentList, $predefinedRemarks, $selectedClassId;
-        $activeTerm = $term;
-        $classList  = $classes;
-        $studentList = $students;
-        $selectedClassId = $classId;
-        $predefinedRemarks = $groupedPredefined;
+        global $activeTerm, $classList, $studentList, $remarkGroups, $selectedClassId, $selectedClass, $resultsLocked;
+        $activeTerm      = $term;
+        $classList       = $classes;
+        $studentList     = $students;
+        $selectedClassId = $selected ? $classId : 0;
+        $selectedClass   = $selected;
+        $remarkGroups    = RemarkBank::groups('headmaster');
+        $resultsLocked   = $selected ? Guard::isPublished($classId, (int)$term['id']) : false;
     }
 
     private function handleAjax(int $termId): void {
         header('Content-Type: application/json');
-        
+
         if (!CSRF::verify()) {
-            echo json_encode(['success' => false, 'message' => 'CSRF failed']);
+            echo json_encode(['success' => false, 'message' => 'Your session expired. Reload the page.']);
             return;
         }
 
         $sid   = (int)($_POST['student_id'] ?? 0);
         $field = $_POST['field'] ?? '';
-        $val   = $_POST['value'] ?? '';
+        $val   = trim((string)($_POST['value'] ?? ''));
 
-        if (!$sid || !$field) {
-            echo json_encode(['success' => false, 'message' => 'Missing params']);
+        if (mb_strlen($val) > RemarkBank::MAX_LENGTH) {
+            echo json_encode(['success' => false, 'message' => 'Remark is too long. Keep it to ' . RemarkBank::MAX_LENGTH . ' characters or fewer.']);
             return;
         }
 
-        $allowed = ['headmaster_remark', 'teacher_remark'];
-        if (!in_array($field, $allowed)) {
-            echo json_encode(['success' => false, 'message' => 'Invalid field']);
+        // "Save to quick remarks" from the picker page
+        if ($field === 'save_predefined') {
+            if ($val === '') {
+                echo json_encode(['success' => false, 'message' => 'Type a remark first.']);
+                return;
+            }
+            try {
+                $this->savePredefined($val, 'headmaster');
+                echo json_encode(['success' => true]);
+            } catch (Exception $e) {
+                error_log('Quick remark save failed: ' . $e->getMessage());
+                echo json_encode(['success' => false, 'message' => 'Could not add it to quick remarks. Please try again.']);
+            }
+            return;
+        }
+
+        if (!$sid || $field !== 'headmaster_remark') {
+            echo json_encode(['success' => false, 'message' => 'Missing or invalid details.']);
             return;
         }
 
@@ -133,10 +156,10 @@ class RemarkController {
         }
     }
 
-    private function savePredefined(string $content, string $category = 'headmaster'): void {
+    private function savePredefined(string $content, string $category): void {
         $content = trim($content);
-        if (!$content) return;
-        $exists = DB::queryOne("SELECT id FROM predefined_remarks WHERE category=? AND content=?", [$category, $content]);
+        if (!$content || RemarkBank::isBuiltIn($content, $category)) return;
+        $exists = DB::queryOne("SELECT id FROM predefined_remarks WHERE category = ? AND content = ?", [$category, $content]);
         if (!$exists) {
             DB::execute("INSERT INTO predefined_remarks (category, content, created_by) VALUES (?, ?, ?)", [$category, $content, Session::userId()]);
         }

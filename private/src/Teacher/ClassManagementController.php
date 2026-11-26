@@ -8,6 +8,7 @@
 require_once PRIVATE_PATH . '/src/Helpers/DB.php';
 require_once PRIVATE_PATH . '/src/Helpers/Session.php';
 require_once PRIVATE_PATH . '/src/Helpers/CSRF.php';
+require_once PRIVATE_PATH . '/src/Helpers/RemarkBank.php';
 
 class ClassManagementController {
 
@@ -75,23 +76,18 @@ class ClassManagementController {
         );
         $remMap = array_column($remarks, null, 'student_id');
 
-        // 7. Fetch Predefined remarks for all categories
-        $predefined = DB::query(
-            "SELECT content, category FROM predefined_remarks ORDER BY is_system DESC, content ASC"
-        );
-        $groupedPredefined = [];
-        foreach ($predefined as $p) {
-            $groupedPredefined[$p['category']][] = $p['content'];
-        }
+        // 7. Quick-pick remarks: built-in groups + remarks teachers saved
+        $groups = RemarkBank::groups('teacher');
 
         // Pass globals to template
-        global $activeTerm, $targetClass, $studentList, $attData, $remData, $predefinedRemarks;
-        $activeTerm  = $term;
-        $targetClass = $class;
-        $studentList = $students;
-        $attData     = $attMap;
-        $remData     = $remMap;
-        $predefinedRemarks = $groupedPredefined;
+        global $activeTerm, $targetClass, $studentList, $attData, $remData, $remarkGroups, $resultsLocked;
+        $activeTerm    = $term;
+        $targetClass   = $class;
+        $studentList   = $students;
+        $attData       = $attMap;
+        $remData       = $remMap;
+        $remarkGroups  = $groups;
+        $resultsLocked = Guard::isPublished((int)$class['id'], (int)$term['id']);
     }
 
     /**
@@ -115,7 +111,12 @@ class ClassManagementController {
             return;
         }
 
-        if ($field !== 'save_predefined') {
+        if ($field === 'save_predefined') {
+            if ($value === '' || mb_strlen($value) > RemarkBank::MAX_LENGTH) {
+                echo json_encode(['success' => false, 'message' => 'Quick remarks must be 1 to ' . RemarkBank::MAX_LENGTH . ' characters.']);
+                return;
+            }
+        } else {
             if (!Guard::studentInClass($studentId, $classId)) {
                 echo json_encode(['success' => false, 'message' => 'This student is not in your class.']);
                 return;
@@ -136,8 +137,8 @@ class ClassManagementController {
             if ($field === 'days_present') {
                 $this->upsertAttendance($studentId, $termId, $value === '' ? null : (int)$value);
             } elseif ($field === 'save_predefined') {
-                $category = $_POST['category'] ?? 'teacher';
-                $this->savePredefinedRemark($value, $category);
+                // This page only manages class-teacher remarks
+                $this->savePredefinedRemark($value, 'teacher');
             } else {
                 $this->upsertRemark($studentId, $termId, $field, $value);
             }
@@ -163,6 +164,10 @@ class ClassManagementController {
         } elseif (in_array($field, ['conduct_character', 'attitude'], true)) {
             if (!in_array($value, ['1', '2', '3', '4', '5'], true)) {
                 return 'Rating must be from 1 to 5.';
+            }
+        } elseif ($field === 'teacher_remark') {
+            if (mb_strlen($value) > RemarkBank::MAX_LENGTH) {
+                return 'Remark is too long. Keep it to ' . RemarkBank::MAX_LENGTH . ' characters or fewer.';
             }
         }
         return null;
@@ -216,7 +221,7 @@ class ClassManagementController {
 
     private function savePredefinedRemark(string $content, string $category): void {
         $content = trim($content);
-        if (!$content) return;
+        if (!$content || RemarkBank::isBuiltIn($content, $category)) return;
 
         // Check if already exists
         $exists = DB::queryOne("SELECT id FROM predefined_remarks WHERE content = ? AND category = ?", [$content, $category]);
