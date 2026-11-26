@@ -24,9 +24,18 @@ if (is_string($reqPath) && $reqPath !== '' && ($reqPath === $needle || strncmp($
 require_once PRIVATE_PATH . '/config/database.php';
 require_once PRIVATE_PATH . '/config/app.php';
 
-// Autoload helpers
-foreach (['DB', 'Config', 'Session', 'CSRF', 'Validator', 'SMS', 'Notification', 'Guard', 'Audit'] as $helper) {
+// Autoload helpers (the System Check page reads this list too)
+$coreHelpers = ['DB', 'Config', 'Session', 'CSRF', 'Validator', 'SMS', 'Notification', 'Guard', 'Audit'];
+foreach ($coreHelpers as $helper) {
     require_once PRIVATE_PATH . "/src/Helpers/{$helper}.php";
+}
+
+// Uncaught errors: log with a reference code and tell the user, never a blank page.
+// Loaded only if present: forgetting to upload this one file must not take the
+// whole site down (as a missing Guard.php did on 21 Oct 2026).
+if (is_file(PRIVATE_PATH . '/src/Helpers/ErrorHandler.php')) {
+    require_once PRIVATE_PATH . '/src/Helpers/ErrorHandler.php';
+    ErrorHandler::register();
 }
 
 // Autoload engine
@@ -78,6 +87,7 @@ $routes = [
     '/admin/publish'            => ['admin/publish',       ['admin'], 'Admin\\PublishController'],
     '/admin/publish/print'      => ['report_card/bulk_print',['admin'], 'Reports\\BulkPrintController'],
     '/admin/settings'           => ['admin/settings',      ['admin'], 'Admin\\SettingsController'],
+    '/admin/system-check'       => ['admin/system_check',  ['admin'], 'Admin\\SystemCheckController'],
 
     '/admin/sms'                => ['admin/sms',           ['admin'], 'Admin\\SMSController'],
     '/admin/promotions'         => ['admin/promotions',    ['admin','teacher'], 'Admin\\PromotionController'],
@@ -127,12 +137,16 @@ foreach ($routes as $path => $config) {
             $dir        = $parts[0];
             $className  = $parts[1] ?? $parts[0];
             $file       = PRIVATE_PATH . "/src/{$dir}/{$className}.php";
-            if (file_exists($file)) {
-                require_once $file;
-                $ctrl = new $className();
-                if (method_exists($ctrl, 'handle')) {
-                    $ctrl->handle();
-                }
+            // A missing controller used to be skipped silently, so the page was
+            // drawn without its data and crashed half-way — a blank screen (the
+            // Speed Tests & Mocks fault of Nov 2026). Stop and name the file.
+            if (!file_exists($file)) {
+                throw new RuntimeException("Missing file on the server: private/src/{$dir}/{$className}.php (upload it from the project; see Admin → System Check)");
+            }
+            require_once $file;
+            $ctrl = new $className();
+            if (method_exists($ctrl, 'handle')) {
+                $ctrl->handle();
             }
         }
 
