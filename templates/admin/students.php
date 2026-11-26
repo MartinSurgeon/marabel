@@ -6,15 +6,16 @@
 $pageTitle = 'Student Management';
 include __DIR__ . '/../layout/header.php';
 
-global $studentsList, $classesList, $yearsList, $activeYearId, $nextStudentId;
+global $studentsList, $classesList, $yearsList, $activeYearId, $nextStudentId, $filterStatus;
 $base          = defined('APP_BASE') ? APP_BASE : '';
 $students      = $studentsList ?? [];
 $classes       = $classesList ?? [];
 $years         = $yearsList ?? [];
 $nextStudentId = $nextStudentId ?? '0001';
 
-$filterYear  = $_GET['year_id'] ?? $activeYearId;
-$filterClass = $_GET['class_id'] ?? null;
+$filterYear   = $_GET['year_id'] ?? $activeYearId;
+$filterClass  = $_GET['class_id'] ?? null;
+$filterStatus = $_GET['status'] ?? ($filterStatus ?? 'active');
 ?>
 
 <!-- DataTables 2.1.8 + Responsive 3.0.3 + AutoFill 2.7.0 -->
@@ -32,10 +33,27 @@ div.dt-container { font-size: 13px; color: var(--clr-text); font-family: var(--f
 div.dt-layout-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
 @media (max-width: 768px) {
     div.dt-layout-row { flex-direction: column; align-items: stretch; text-align: center; }
+    div.dt-container .dt-search { width: 100% !important; }
     div.dt-container .dt-search input { width: 100% !important; margin: 0 !important; }
+    div.dt-container .dt-search input:focus { width: 100% !important; }
 }
-div.dt-container .dt-search input { border: 1px solid var(--clr-border); border-radius: var(--radius-md); padding: 0.5rem 1rem; font-size: 13px; transition: all 0.2s ease; background: var(--clr-surface); }
-div.dt-container .dt-search input:focus { outline: none; border-color: var(--clr-primary-400); box-shadow: 0 0 0 4px rgba(105, 43, 196, 0.1); }
+div.dt-container .dt-search input { 
+    border: 1.5px solid var(--clr-border); 
+    border-radius: var(--radius-md); 
+    padding: 0.65rem 1.25rem; 
+    font-size: 14.5px; 
+    height: 44px; 
+    width: 340px; 
+    transition: all 0.25s ease; 
+    background: var(--clr-surface); 
+    color: var(--clr-text); 
+}
+div.dt-container .dt-search input:focus { 
+    outline: none; 
+    border-color: var(--clr-primary); 
+    box-shadow: 0 0 0 4px rgba(105, 43, 196, 0.15); 
+    width: 380px; 
+}
 div.dt-container .dt-length select { border: 1px solid var(--clr-border); border-radius: var(--radius-md); padding: 0.45rem 2rem 0.45rem 0.8rem; font-size: 13px; background: var(--clr-surface); }
 div.dt-container .dt-paging { display: flex; align-items: center; justify-content: flex-end; gap: 0.25rem; margin-top: 1rem; }
 div.dt-container .dt-paging .dt-paging-button { padding: 0.5rem 1rem; border-radius: var(--radius-md); border: 1px solid var(--clr-border) !important; cursor: pointer; background: var(--clr-surface) !important; transition: all 0.2s; }
@@ -91,6 +109,16 @@ table.dataTable.dtr-inline.collapsed > tbody > tr > td.dtr-control:before {
             <?php endforeach; ?>
           </optgroup>
           <?php endforeach; ?>
+       </select>
+    </div>
+    <div class="flex items-center gap-2">
+       <span style="font-size:11px; font-weight:800; color:var(--clr-text-muted); text-transform:uppercase;">Status</span>
+       <select name="status" class="form-control filter-select" style="width:auto; min-width:140px; height:38px;">
+          <option value="active" <?= $filterStatus === 'active' ? 'selected' : '' ?>>Active Only</option>
+          <option value="inactive" <?= $filterStatus === 'inactive' ? 'selected' : '' ?>>Inactive</option>
+          <option value="transferred" <?= $filterStatus === 'transferred' ? 'selected' : '' ?>>Transferred</option>
+          <option value="graduated" <?= $filterStatus === 'graduated' ? 'selected' : '' ?>>Graduated</option>
+          <option value="all" <?= $filterStatus === 'all' ? 'selected' : '' ?>>— All Statuses —</option>
        </select>
     </div>
   </form>
@@ -168,11 +196,12 @@ table.dataTable.dtr-inline.collapsed > tbody > tr > td.dtr-control:before {
             <h3 class="modal-title" id="modal-student-title">Student Registration</h3>
             <button class="modal-close" onclick="closeModal('modal-student')">&times;</button>
         </div>
-        <form method="POST" action="<?= $base ?>/admin/students?year_id=<?= urlencode((string)$filterYear) ?>&class_id=<?= urlencode((string)$filterClass) ?>" id="form-student" onsubmit="Loader.show()">
+        <form method="POST" action="<?= $base ?>/admin/students?year_id=<?= urlencode((string)$filterYear) ?>&class_id=<?= urlencode((string)$filterClass) ?>&status=<?= urlencode((string)$filterStatus) ?>" id="form-student" onsubmit="Loader.show()">
             <?= CSRF::field() ?>
             <input type="hidden" name="_action" value="student_store">
             <input type="hidden" name="student_id" id="student-id-field" value="">
             <input type="hidden" name="academic_year_id" value="<?= $filterYear ?>">
+            <input type="hidden" name="filter_status" value="<?= htmlspecialchars($filterStatus) ?>">
             <div class="modal-body">
                 <div class="grid" style="grid-template-columns:1fr 1fr; gap:1.5rem;">
                     <div class="form-group">
@@ -225,11 +254,12 @@ table.dataTable.dtr-inline.collapsed > tbody > tr > td.dtr-control:before {
     </div>
 </div>
 
-<form method="POST" action="<?= $base ?>/admin/students?year_id=<?= urlencode((string)$filterYear) ?>&class_id=<?= urlencode((string)$filterClass) ?>" id="form-student-delete" style="display:none">
+<form method="POST" action="<?= $base ?>/admin/students?year_id=<?= urlencode((string)$filterYear) ?>&class_id=<?= urlencode((string)$filterClass) ?>&status=<?= urlencode((string)$filterStatus) ?>" id="form-student-delete" style="display:none">
     <?= CSRF::field() ?>
     <input type="hidden" name="_action" value="student_delete">
     <input type="hidden" name="student_id" id="del-student-id">
     <input type="hidden" name="force_delete" id="del-force-delete" value="0">
+    <input type="hidden" name="filter_status" value="<?= htmlspecialchars($filterStatus) ?>">
 </form>
 
 <!-- Parent Modal -->
@@ -240,10 +270,11 @@ table.dataTable.dtr-inline.collapsed > tbody > tr > td.dtr-control:before {
             <div id="modal-parent-list" class="mb-5"></div>
             <div style="background:var(--clr-surface-2); border-radius:var(--radius-md); padding:1.25rem; border:1px solid var(--clr-border);">
                 <h4 style="font-size:12px; font-weight:800; margin-bottom:1rem;" id="parent-form-title">LINK CONTACT</h4>
-                <form method="POST" action="<?= $base ?>/admin/students?year_id=<?= urlencode((string)$filterYear) ?>&class_id=<?= urlencode((string)$filterClass) ?>" id="form-parent-link" onsubmit="Loader.show()">
+                <form method="POST" action="<?= $base ?>/admin/students?year_id=<?= urlencode((string)$filterYear) ?>&class_id=<?= urlencode((string)$filterClass) ?>&status=<?= urlencode((string)$filterStatus) ?>" id="form-parent-link" onsubmit="Loader.show()">
                     <?= CSRF::field() ?>
                     <input type="hidden" name="_action" value="parent_link">
                     <input type="hidden" name="student_id" id="parent-link-student-id">
+                    <input type="hidden" name="filter_status" value="<?= htmlspecialchars($filterStatus) ?>">
                     <div class="form-group"><label class="form-label">Full Name <span class="required">*</span></label><input type="text" name="parent_name" id="parent-name-field" class="form-control" required placeholder="Parent or Guardian Name"></div>
                     <div class="grid" style="grid-template-columns:1fr 1fr; gap:1rem;">
                         <div class="form-group"><label class="form-label">Phone # <span class="required">*</span></label><input type="tel" name="parent_phone" id="parent-phone-field" class="form-control" required inputmode="numeric" placeholder="e.g. 0244000000"></div>
@@ -278,9 +309,17 @@ $(document).ready(function() {
     // 2. Global Function Definitions (Outside ready scopes but within script)
     window.openStudentModal = function() {
         $('#form-student')[0].reset();
+        $('#stu-class option[data-temp]').remove();
         $('#student-id-field').val('');
         $('#stu-id-num').val('<?= htmlspecialchars($nextStudentId, ENT_QUOTES) ?>');
         $('#stu-status').val('active');
+
+        // Automatically fetch and preselect the currently filtered class if one is selected
+        const activeFilterClass = $('#filter-form select[name="class_id"]').val();
+        if (activeFilterClass) {
+            $('#stu-class').val(activeFilterClass);
+        }
+
         $('#modal-student-title').text('New Student Registration');
         $('#student-submit-btn').text('Complete Registration');
         openModal('modal-student');
@@ -288,11 +327,43 @@ $(document).ready(function() {
 
     window.editStudent = function(s) {
         $('#form-student')[0].reset();
+        $('#stu-class option[data-temp]').remove();
         $('#student-id-field').val(s.id);
         $('#stu-id-num').val(s.student_id_number);
         $('#stu-name').val(s.full_name);
         $('#stu-surname').val(s.surname || '');
+
+        // 1. Try selecting directly by ID
         $('#stu-class').val(s.current_class_id);
+
+        // 2. Fallback: if dropdown is blank (e.g. cross-session ID mismatch), match by Class Name & Section
+        if (!$('#stu-class').val() && s.class_name) {
+            const clean = str => (str || '').toString().trim().toLowerCase().replace(/\s+/g, ' ');
+            const targetName = clean(s.class_name + (s.section ? ' ' + s.section : ''));
+            const targetBase = clean(s.class_name);
+
+            let matchedVal = null;
+            $('#stu-class option').each(function() {
+                const optVal = $(this).val();
+                if (!optVal) return;
+                const optText = clean($(this).text());
+                if (optText === targetName || optText === targetBase) {
+                    matchedVal = optVal;
+                    return false;
+                }
+            });
+
+            if (matchedVal) {
+                $('#stu-class').val(matchedVal);
+            } else if (s.current_class_id) {
+                // If not in this session's list at all, append so it doesn't display empty
+                const label = s.class_name + (s.section ? ' (' + s.section + ')' : '');
+                const opt = new Option(label, s.current_class_id, true, true);
+                $(opt).attr('data-temp', '1');
+                $('#stu-class').append(opt);
+            }
+        }
+
         $('#stu-gender').val(s.gender || '');
         $('#stu-dob').val(s.date_of_birth || '');
         $('#stu-status').val(s.status || 'active');
@@ -417,7 +488,7 @@ $(document).ready(function() {
                 type: 'warning'
             }, () => {
                 // Primary Action: Change to Inactive
-                const actionUrl = '<?= $base ?>/admin/students?year_id=<?= urlencode((string)$filterYear) ?>&class_id=<?= urlencode((string)$filterClass) ?>';
+                const actionUrl = '<?= $base ?>/admin/students?year_id=<?= urlencode((string)$filterYear) ?>&class_id=<?= urlencode((string)$filterClass) ?>&status=<?= urlencode((string)$filterStatus) ?>';
                 const form = $('<form method="POST" action="' + actionUrl + '">')
                     .append($('<input type="hidden" name="_action" value="student_status">'))
                     .append($('<input type="hidden" name="student_id" value="' + id + '">'))

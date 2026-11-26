@@ -38,7 +38,7 @@ class StudentController {
         }
 
         // Prepare data for view
-        global $studentsList, $classesList, $activeYearId, $yearsList, $nextStudentId;
+        global $studentsList, $classesList, $activeYearId, $yearsList, $nextStudentId, $filterStatus;
 
         $nextStudentId = self::generateNextStudentId();
 
@@ -49,8 +49,9 @@ class StudentController {
         $activeYearId = $activeYear['id'] ?? null;
         $yearsList    = DB::query("SELECT id, year_name FROM academic_years ORDER BY year_name DESC");
 
-        $filterYear  = !empty($_GET['year_id']) ? $_GET['year_id'] : $activeYearId;
-        $filterClass = !empty($_GET['class_id']) ? $_GET['class_id'] : null;
+        $filterYear   = !empty($_GET['year_id']) ? $_GET['year_id'] : $activeYearId;
+        $filterClass  = !empty($_GET['class_id']) ? $_GET['class_id'] : null;
+        $filterStatus = $_GET['status'] ?? 'active';
 
         $classesList = DB::query(
             "SELECT c.id, c.class_name, c.section, sl.name as level_name
@@ -67,6 +68,17 @@ class StudentController {
         if ($filterClass) {
             $where .= " AND s.current_class_id = ?";
             $params[] = $filterClass;
+        }
+
+        if ($filterStatus !== 'all') {
+            if (in_array($filterStatus, self::STATUSES, true)) {
+                $where .= " AND s.status = ?";
+                $params[] = $filterStatus;
+            } else {
+                $filterStatus = 'active';
+                $where .= " AND s.status = ?";
+                $params[] = 'active';
+            }
         }
 
         $studentsList = DB::query(
@@ -327,10 +339,12 @@ class StudentController {
         $base = defined('APP_BASE') ? APP_BASE : '';
         $yearId  = $_GET['year_id'] ?? $_POST['academic_year_id'] ?? '';
         $classId = $_GET['class_id'] ?? $_POST['current_class_id'] ?? '';
+        $status  = $_GET['status'] ?? $_POST['filter_status'] ?? '';
         
         $query = [];
         if ($yearId)  $query[] = "year_id=" . urlencode((string)$yearId);
         if ($classId) $query[] = "class_id=" . urlencode((string)$classId);
+        if ($status !== '') $query[] = "status=" . urlencode((string)$status);
         
         $qs = !empty($query) ? '?' . implode('&', $query) : '';
         
