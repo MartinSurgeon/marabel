@@ -173,7 +173,7 @@ class Telegram {
             ]);
             $raw = curl_exec($ch);
             if ($raw === false) $err = curl_error($ch);
-            curl_close($ch);
+            unset($ch);                     // closes the handle (curl_close is a no-op since PHP 8)
         } else {
             $ctx = stream_context_create(['http' => [
                 'method' => 'POST', 'header' => "Content-Type: application/json\r\n",
