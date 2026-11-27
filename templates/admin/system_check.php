@@ -7,7 +7,7 @@
 $pageTitle = 'System Check';
 include __DIR__ . '/../layout/header.php';
 
-global $checkFiles, $checkDb, $checkServer, $recentErrors, $errorLogPath;
+global $checkFiles, $checkDb, $checkServer, $recentErrors, $errorLogPath, $telegramReady;
 $h = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
 
 $files          = $checkFiles ?? [];
@@ -28,7 +28,10 @@ $cross = '<span class="sc-bad" aria-label="Problem">✕</span>';
     <h1 class="sc-title">System Check</h1>
     <p class="sc-sub">Run this after uploading changes to the server. It lists anything missing that would stop a page from working.</p>
   </div>
-  <a href="" class="btn btn-secondary">Check again</a>
+  <div class="sc-actions">
+    <a href="<?= defined('APP_BASE') ? APP_BASE : '' ?>/admin/telegram" class="btn btn-ghost"><?= !empty($telegramReady) ? 'Telegram alerts: on' : 'Get these alerts on Telegram' ?></a>
+    <a href="" class="btn btn-secondary">Check again</a>
+  </div>
 </div>
 
 <?php if ($problemCount === 0): ?>
@@ -123,6 +126,7 @@ $cross = '<span class="sc-bad" aria-label="Problem">✕</span>';
 .sc-head { display:flex; justify-content:space-between; align-items:flex-start; gap:1rem; flex-wrap:wrap; margin-bottom:1.25rem; }
 .sc-title { margin:0; font-size:var(--text-2xl); font-weight:800; letter-spacing:-0.03em; color:var(--clr-text); }
 .sc-sub { margin:.25rem 0 0; max-width:640px; font-size:var(--text-sm); color:var(--clr-text-muted); }
+.sc-actions { display:flex; gap:.5rem; flex-wrap:wrap; }
 .sc-summary { margin-bottom:1.25rem; }
 .sc-card { margin-bottom:1.25rem; padding:1.25rem 1.5rem; }
 .sc-card:hover { box-shadow:var(--shadow-sm); }

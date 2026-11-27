@@ -11,3 +11,5 @@ private/config/database.local.php
 # Written on the server by PHP / by each cPanel deploy
 error_log
 private/deployed.txt
+# Server-only settings and logs (Telegram token, linked chats, activity)
+private/data/

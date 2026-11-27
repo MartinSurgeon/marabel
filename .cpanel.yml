@@ -34,4 +34,6 @@ deployment:
     # ... then index.php, so no page uses the new routing before its files are there.
     - 'test -f /home/rmgrbkkc/repositories/ubs/index.php && git -C /home/rmgrbkkc/repositories/ubs -c tar.umask=0022 archive --format=tar HEAD index.php | /bin/tar -x -C /home/rmgrbkkc/ubs'
     # Record which version is live (shown on Admin -> System Check).
-    - 'echo "$(git -C /home/rmgrbkkc/repositories/ubs log -1 --format="%h %s") (deployed $(date "+%d %b %Y %H:%M"))" > /home/rmgrbkkc/ubs/private/deployed.txt && echo "Live now: $(cat /home/rmgrbkkc/ubs/private/deployed.txt)"'
+    - 'echo "$(git -C /home/rmgrbkkc/repositories/ubs log -1 --format="%h %s") (deployed $(TZ=Africa/Accra date "+%d %b %Y %H:%M"))" > /home/rmgrbkkc/ubs/private/deployed.txt && echo "Live now: $(cat /home/rmgrbkkc/ubs/private/deployed.txt)"'
+    # Tell the linked Telegram chats (does nothing until Admin -> Telegram Alerts is set up; never fails the deploy).
+    - '(P=/usr/local/bin/php; [ -x $P ] || P=php; $P /home/rmgrbkkc/ubs/private/cli/telegram.php deploy) || true'

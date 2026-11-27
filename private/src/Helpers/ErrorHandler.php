@@ -46,6 +46,26 @@ class ErrorHandler {
         }
         error_log("[SBA-ERROR {$ref}] {$uri} ({$who}) {$message} in {$file}:{$line}" . ($trace !== '' ? "\n{$trace}" : ''));
 
+        self::respond($ref, $message, $file, $line);
+        self::notify($ref, $uri, $who, $message, $file, $line);
+    }
+
+    /** Telegram alert, sent after the user already has their page. Never throws. */
+    private static function notify(string $ref, string $uri, string $who, string $message, string $file, int $line): void {
+        if (!class_exists('Telegram', false)) return;
+        try {
+            if (function_exists('litespeed_finish_request')) {
+                @litespeed_finish_request();
+            } elseif (function_exists('fastcgi_finish_request')) {
+                @fastcgi_finish_request();
+            }
+            Telegram::alertError($ref, $uri, $who, $message, $file, $line);
+        } catch (Throwable $e) {
+            error_log('Telegram error alert not sent: ' . $e->getMessage());
+        }
+    }
+
+    private static function respond(string $ref, string $message, string $file, int $line): void {
         $debug  = defined('APP_DEBUG') && APP_DEBUG;
         $detail = $debug ? $message . ' (' . basename($file) . ':' . $line . ')' : '';
         $isAjax = !empty($_SERVER['HTTP_X_REQUESTED_WITH'])
