@@ -82,13 +82,52 @@ E1=$(q "SELECT email FROM users WHERE id=$T1"); E2=$(q "SELECT email FROM users 
 if curl -s -m 2 -o /dev/null "$BASE/"; then
   echo "ABORT: port $PORT is already in use by another program. Re-run with PORT=<free port>."; exit 1
 fi
+# Telegram: a local fake API (nothing reaches the real Telegram) and a throwaway data folder
+TG_PORT=${TG_PORT:-8768}
+export SBA_TELEGRAM_API="http://127.0.0.1:$TG_PORT" SBA_DATA_DIR="$OUT/data" SBA_TEST_DB="$TEST_DB"
+rm -rf "$OUT/data"; : > "$OUT/telegram_calls.jsonl"
+"$PHP" -S 127.0.0.1:$TG_PORT "$HERE/fake_telegram.php" > "$OUT/telegram_server.log" 2>&1 &
+TGSERVER=$!
 "$PHP" -S 127.0.0.1:$PORT -t "$ROOT" "$HERE/router.php" > "$OUT/server.log" 2>&1 &
 SERVER=$!
-trap 'kill $SERVER 2>/dev/null; [ $KEEP = 0 ] && "$MYSQL" -uroot -e "DROP DATABASE IF EXISTS '"$TEST_DB"'"' EXIT
+trap 'kill $SERVER $TGSERVER 2>/dev/null; [ $KEEP = 0 ] && "$MYSQL" -uroot -e "DROP DATABASE IF EXISTS '"$TEST_DB"'"' EXIT
 for _ in $(seq 40); do curl -s "$BASE/__whichdb" > /dev/null && break; sleep 0.25; done
 [ "$(curl -s "$BASE/__whichdb")" = "$TEST_DB" ] || { echo "ABORT: test server is not using $TEST_DB"; exit 1; }
 
 login admin "$ADMIN_EMAIL"; login subj "$E1"; login subj2 "$E2"; login form "$E3"
+
+# ── Telegram helpers (fake API: every call is a line in telegram_calls.jsonl) ──
+tgcount() { grep -c "\"method\":\"$1\"" "$OUT/telegram_calls.jsonl"; }
+tgsent()  { grep '"method":"sendMessage"' "$OUT/telegram_calls.jsonl" | grep "\"chat_id\":$1[,}]" | grep -c -- "$2"; }
+tgjson()  { "$PHP" -r '$d = json_decode((string)@file_get_contents($argv[1]), true) ?: []; foreach (explode(".", $argv[2]) as $k) { $d = is_array($d) ? ($d[$k] ?? "") : ""; } echo is_array($d) ? implode(",", array_keys($d)) : $d;' "$OUT/data/$1" "$2"; }
+hook() {  # hook <chat_id> <text> [secret]   → HTTP status of Telegram's call to our webhook
+  local s=${3:-$(tgjson telegram.json secret)}
+  curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -H "X-Telegram-Bot-Api-Secret-Token: $s" \
+       --data "{\"update_id\":1,\"message\":{\"message_id\":1,\"chat\":{\"id\":$1,\"type\":\"private\",\"first_name\":\"Head\"},\"text\":\"$2\"}}" \
+       "$BASE/telegram/webhook"
+}
+
+echo; echo "TELEGRAM — connect the bot and link a phone (fake Telegram API, nothing is really sent)"
+form admin /admin/telegram _action=connect token=not-a-token
+is "A token in the wrong format is refused" "$(flashed danger)$(tgjson telegram.json bot_username)" "1"
+form admin /admin/telegram _action=connect token=123456789:WRONGTOKEN_abcdefghijklmnopqrstuvwxyz
+is "A token Telegram rejects is refused" "$(flashed danger)$(tgjson telegram.json bot_username)" "1"
+form admin /admin/telegram _action=connect token=123456789:TESTTOKEN_abcdefghijklmnopqrstuvwxyz
+is "The right token connects the bot" "$(tgjson telegram.json bot_username)" "test_sba_bot"
+is "Telegram is told where to send commands, with a secret" "$(grep '"method":"setWebhook"' "$OUT/telegram_calls.jsonl" | grep -c '/telegram/webhook","secret_token":"[0-9a-f]\{48\}"')" "1"
+is "The token is never shown on the page" "$(get admin /admin/telegram | grep -c TESTTOKEN)" "0"
+form admin /admin/telegram _action=link_code
+CODE=$(grep -o 'start=[0-9]\{6\}' "$OUT/last.html" | head -1 | cut -d= -f2)
+is "Admin gets a one-time link code" "${#CODE}" "6"
+is "A webhook call without Telegram's secret is refused" "$(hook 777 "/start $CODE" wrong-secret)" "403"
+is "…and links nothing" "$(tgjson telegram.json chats)" ""
+hook 555 "/start $CODE" > /dev/null
+is "The phone that sends the code is linked" "$(tgjson telegram.json chats)" "555"
+is "…and is told so" "$(tgsent 555 'Linked')" "1"
+hook 888 "/start $CODE" > /dev/null
+is "A used code cannot link a second chat" "$(tgjson telegram.json chats)" "555"
+hook 888 "/status" > /dev/null
+is "An unlinked chat gets no system information" "$(tgsent 888 'Live version')" "0"
 
 JHS=$(q "SELECT id FROM school_levels WHERE code='JHS'")
 subj() { q "SELECT id FROM subjects WHERE level_id=$JHS AND subject_name='$1' LIMIT 1"; }
@@ -266,10 +305,45 @@ form admin /admin/sms _action=check_delivery
 is "Check delivery runs and reports back" "$(grep -c 'Checked [0-9]* message' "$OUT/last.html" | awk '{print ($1>0)?1:0}')" "1"
 is "A checked message is stamped so the next click moves on" "$(q "SELECT status_checked_at IS NOT NULL FROM sms_logs WHERE id=$SMSID")" "1"
 
+echo; echo "TELEGRAM — commands, alerts and digests (fake Telegram API)"
+hook 555 "/status" > /dev/null
+is "/status answers with System Check" "$(tgsent 555 'Live version')" "1"
+hook 555 "/progress" > /dev/null
+is "/progress answers with score entry by class" "$(tgsent 555 'Whole school: SBA')" "1"
+hook 555 "/errors" > /dev/null
+is "/errors answers from the PHP log" "$(tgsent 555 '🧯')" "1"
+N0=$(tgcount sendMessage); hook 555 "/all" > /dev/null
+is "/all sends status, errors, progress and activity" "$([ $(( $(tgcount sendMessage) - N0 )) -ge 4 ] && echo 1 || echo 0)" "1"
+
+"$PHP" "$HERE/boom.php" "Boom test one" > /dev/null 2>&1
+is "A page crash is sent to Telegram with its reference code" "$(tgsent 555 'Reference.*Boom test one')" "1"
+"$PHP" "$HERE/boom.php" "Boom test one" > /dev/null 2>&1
+is "The same crash again within 15 minutes is grouped, not re-sent" "$(tgsent 555 'Boom test one')" "1"
+"$PHP" "$HERE/boom.php" "Boom test two" > /dev/null 2>&1
+is "A different crash is sent" "$(tgsent 555 'Boom test two')" "1"
+
+form admin /admin/telegram _action=alerts "alert[errors]=1" "alert[deploys]=1" "alert[activity]=1" daily_time=07:00
+is "Alert choices are saved (morning summary switched off)" "$(tgjson telegram.json alerts.daily)" ""
+C0=$(wc -l < "$OUT/telegram_calls.jsonl")
+"$PHP" "$ROOT/private/cli/telegram.php" cron > "$OUT/cron1.txt" 2>&1
+tail -n +$((C0 + 1)) "$OUT/telegram_calls.jsonl" > "$OUT/digest.jsonl"
+TNAME=$(q "SELECT full_name FROM users WHERE email='$E1'")
+is "Cron sends the activity digest" "$(grep -c 'Activity digest sent to 1' "$OUT/cron1.txt")" "1"
+is "…saying who saved what, on which page and class" "$(grep -c "$TNAME" "$OUT/digest.jsonl" | awk '{print ($1>0)?1:0}')$(grep -c 'Score entry — BASIC 9 A · English Language: SBA score' "$OUT/digest.jsonl" | awk '{print ($1>0)?1:0}')" "11"
+"$PHP" "$ROOT/private/cli/telegram.php" cron > "$OUT/cron2.txt" 2>&1
+is "Nothing new: the next run sends no digest" "$(grep -c 'Activity digest' "$OUT/cron2.txt")" "0"
+is "Activity notes never hold passwords or typed text" "$(grep -c -e "$PASSWORD" -e 'Hardworking and respectful' -e 'Aim higher' "$OUT/data/activity.log")" "0"
+"$PHP" "$ROOT/private/cli/telegram.php" daily > /dev/null 2>&1
+is "The morning summary can be sent" "$(tgsent 555 'Good morning')" "1"
+"$PHP" "$ROOT/private/cli/telegram.php" deploy > /dev/null 2>&1
+is "A deploy message is sent" "$(tgsent 555 'New version is live')" "1"
+hook 555 "/unlink" > /dev/null
+is "/unlink stops alerts for that chat" "$(tgjson telegram.json chats)" ""
+
 echo; echo "EVERY PAGE OPENS (admin, subject teacher, form teacher)"
 BAD=""
 for p in /admin /admin/years /admin/transition /admin/classes /admin/subjects /admin/teachers /admin/students \
-         /admin/import /admin/export /admin/publish /admin/settings /admin/sms /admin/promotions /admin/remarks /admin/system-check \
+         /admin/import /admin/export /admin/publish /admin/settings /admin/sms /admin/promotions /admin/remarks /admin/system-check /admin/telegram \
          /admin/assessments "/admin/publish/print?class_id=$C9A&term_id=$TM" "/assessments/results?assessment=$MOCK&class=$C9A" \
          /teacher /teacher/scores "/teacher/scores?id=$ENG9" /teacher/import /teacher/reports /teacher/assessments \
          "/report?student=$K&term=$TM" /profile/password; do
