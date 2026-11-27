@@ -57,19 +57,39 @@ $maxLabel = $a ? (float)$a['max_score'] : '';
 
 <?php if ($a['is_locked']): ?>
 <div class="alert alert-warning mb-4">This assessment is locked by the admin. Scores are read-only.</div>
+<?php elseif (!empty($studentList)): ?>
+<p class="as-hint">Type each score in the box (0–<?= $maxLabel ?>) and press <strong>Enter</strong> for the next student. Scores save automatically.</p>
 <?php endif; ?>
 
+<style>
+.as-hint { margin: 0 0 .75rem; font-size: 13px; color: var(--clr-text-muted); }
+.as-wrap { overflow-x: auto; max-height: calc(100vh - 300px); overflow-y: auto; }
+.as-table { width: 100%; border-collapse: collapse; min-width: 620px; }
+.as-table td.col-score { padding: .4rem .5rem; text-align: center; }
+.as-table .assessment-input { width: 84px; height: 42px; font-size: 16px; }
+/* Phones: Student | Score | Grade only — no sideways scrolling, big boxes */
+@media (max-width: 640px) {
+  .as-wrap { max-height: none; overflow: visible; }
+  .as-table { min-width: 0; }
+  .as-table .col-num, .as-table .col-pct, .as-table .col-remark { display: none; }
+  .as-table th, .as-table td { padding: .6rem .5rem !important; }
+  .as-table .col-score { width: 96px !important; }
+  .as-table .col-grade { width: 64px !important; }
+  .as-table .assessment-input { width: 80px; height: 46px; }
+}
+</style>
+
 <div class="card" style="padding:0; overflow:hidden; border:1px solid var(--clr-border);">
-  <div style="overflow-x:auto; max-height:calc(100vh - 280px); overflow-y:auto;">
-    <table class="table-sba" style="width:100%; border-collapse:collapse; min-width:620px;">
+  <div class="as-wrap">
+    <table class="table-sba as-table">
       <thead style="position:sticky; top:0; z-index:10; background:var(--clr-surface-2); box-shadow:0 1px 0 var(--clr-border);">
         <tr>
-          <th style="width:50px; text-align:center; padding:1rem;">#</th>
+          <th class="col-num" style="width:50px; text-align:center; padding:1rem;">#</th>
           <th style="text-align:left; padding:1rem;">Student Name</th>
-          <th style="width:130px; text-align:center; padding:1rem;">Score (<?= $maxLabel ?>)</th>
-          <th style="width:90px; text-align:center; padding:1rem;">%</th>
-          <th style="width:90px; text-align:center; padding:1rem; background:var(--clr-primary); color:white;">Grade</th>
-          <th style="width:150px; text-align:left; padding:1rem;">Remark</th>
+          <th class="col-score" style="width:130px; text-align:center; padding:1rem;">Score (<?= $maxLabel ?>)</th>
+          <th class="col-pct" style="width:90px; text-align:center; padding:1rem;">%</th>
+          <th class="col-grade" style="width:90px; text-align:center; padding:1rem; background:var(--clr-primary); color:white;">Grade</th>
+          <th class="col-remark" style="width:150px; text-align:left; padding:1rem;">Remark</th>
         </tr>
       </thead>
       <tbody>
@@ -77,23 +97,24 @@ $maxLabel = $a ? (float)$a['max_score'] : '';
             $sc = $scoreData[$s['id']] ?? null;
         ?>
         <tr data-student-id="<?= $s['id'] ?>" class="hover:bg-slate-50 transition-colors">
-          <td style="text-align:center; color:var(--clr-text-muted); font-size:12px;"><?= $i + 1 ?></td>
+          <td class="col-num" style="text-align:center; color:var(--clr-text-muted); font-size:12px;"><?= $i + 1 ?></td>
           <td style="padding:0.75rem 1rem;">
             <div style="font-weight:700; color:var(--clr-text); font-size:14px;"><?= htmlspecialchars($s['full_name']) ?></div>
             <div style="font-size:10px; color:var(--clr-text-muted); font-weight:600;"><?= htmlspecialchars($s['student_id_number']) ?></div>
           </td>
-          <td style="padding:0;">
+          <td class="col-score">
             <input type="number" step="0.5" min="0" max="<?= $maxLabel ?>" class="score-input assessment-input"
+                   inputmode="decimal" enterkeyhint="next" autocomplete="off"
                    value="<?= $sc && $sc['raw_score'] !== null ? (float)$sc['raw_score'] : '' ?>"
                    data-saved="<?= $sc && $sc['raw_score'] !== null ? (float)$sc['raw_score'] : '' ?>"
                    aria-label="Score for <?= htmlspecialchars($s['full_name']) ?>"
                    <?= $a['is_locked'] ? 'disabled' : '' ?> onfocus="this.select()">
           </td>
-          <td style="text-align:center; font-weight:700;"><span class="pct"><?= $sc ? (int)$sc['percentage'] : '—' ?></span></td>
-          <td style="text-align:center;">
+          <td class="col-pct" style="text-align:center; font-weight:700;"><span class="pct"><?= $sc ? (int)$sc['percentage'] : '—' ?></span></td>
+          <td class="col-grade" style="text-align:center;">
             <span class="grade badge <?= $sc ? GradingEngine::levelColourClass((int)$sc['grade'], 'waec') : 'badge-gray' ?>" style="font-size:13px; min-width:32px; justify-content:center;"><?= $sc ? (int)$sc['grade'] : '—' ?></span>
           </td>
-          <td style="font-size:11px; font-weight:600; color:var(--clr-text-muted);"><span class="remark"><?= $sc ? GradingEngine::getProficiencyLabel((int)$sc['grade'], 'waec') : '' ?></span></td>
+          <td class="col-remark" style="font-size:11px; font-weight:600; color:var(--clr-text-muted);"><span class="remark"><?= $sc ? GradingEngine::getProficiencyLabel((int)$sc['grade'], 'waec') : '' ?></span></td>
         </tr>
         <?php endforeach; ?>
       </tbody>

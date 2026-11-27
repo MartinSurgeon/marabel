@@ -428,14 +428,35 @@ a:hover { color: var(--clr-primary-700); }
 .form-text   { font-size: var(--text-xs); color: var(--clr-text-muted); margin-top: 0.3rem; }
 .form-error  { font-size: var(--text-xs); color: var(--clr-danger);     margin-top: 0.3rem; display: flex; align-items: center; gap: 4px; }
 
-/* Score input in grid (monospace, centred) */
+/* Score input in grid (monospace, centred). Always drawn as a visible box:
+   Tailwind's reset removes input borders, which left the Speed Tests boxes
+   invisible. Pages may restyle it (the SBA grid does). */
 .score-input {
   width: 72px;
+  min-height: 40px;
   text-align: center;
   font-family: var(--font-mono);
   font-size: var(--text-sm);
+  font-weight: 700;
   padding: 0.4rem 0.5rem;
+  color: var(--clr-text);
+  background: #ffffff;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 6px;
+  transition: border-color .15s, box-shadow .15s;
+  -moz-appearance: textfield;
+  appearance: textfield;
 }
+.score-input::-webkit-inner-spin-button,
+.score-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.score-input:hover:not(:disabled) { border-color: #94a3b8; }
+.score-input:focus {
+  outline: none;
+  border-color: var(--clr-primary-400);
+  box-shadow: 0 0 0 3px rgba(150,51,204,.18);
+}
+.score-input.is-invalid { border-color: var(--clr-danger); background: #fef2f2; }
+.score-input:disabled { background: var(--clr-surface-2); color: var(--clr-text-muted); cursor: not-allowed; }
 
 /* ── Tables ─────────────────────────────────────────────────────── */
 .table-wrapper { overflow-x: auto; border-radius: var(--radius-lg); border: 1px solid var(--clr-border); }
