@@ -163,9 +163,18 @@ function openModal(id) {
   void overlay.offsetHeight;
   overlay.classList.add('open');
 
-  // Accessibility: focus first interactive element
+  // Accessibility: move focus into the dialog. With a mouse and keyboard, go
+  // straight to the first field. On touch screens focus the dialog itself:
+  // focusing a field pops up the keyboard over half the form before the
+  // person has even seen it.
   const firstInput = overlay.querySelector('input:not([type="hidden"]), select, textarea, button:not(.modal-close)');
-  if (firstInput) setTimeout(() => firstInput.focus(), 150);
+  const box = overlay.querySelector('.modal') || overlay;
+  if (window.matchMedia('(pointer: fine)').matches && firstInput) {
+    setTimeout(() => firstInput.focus(), 150);
+  } else {
+    if (!box.hasAttribute('tabindex')) box.setAttribute('tabindex', '-1');
+    setTimeout(() => box.focus({ preventScroll: true }), 150);
+  }
 }
 
 function closeModal(idOrEl) {
@@ -330,6 +339,34 @@ const initApp = () => {
       item.classList.add('active');
     }
   });
+
+  SwipeHints.init();
+};
+
+// ── "Swipe to see more" above wide tables on phones ──────────────
+// A table wider than the screen scrolls sideways, but nothing on a phone
+// shows that it can. Put a small cue above it; it fades after the first swipe.
+const SwipeHints = {
+  init() {
+    if (!window.matchMedia('(max-width: 768px)').matches) return;
+    // Wait for tables built by scripts (DataTables) to take their final width
+    setTimeout(() => this.scan(), 600);
+  },
+  scan() {
+    document.querySelectorAll('main *').forEach(box => {
+      if (box.dataset.swipeHint || box.closest('.modal-backdrop, .modal-overlay')) return;
+      const ox = getComputedStyle(box).overflowX;
+      if ((ox !== 'auto' && ox !== 'scroll') || box.matches('main')) return;
+      if (!box.querySelector('table') || box.scrollWidth <= box.clientWidth + 8) return;
+      box.dataset.swipeHint = '1';
+      const hint = document.createElement('div');
+      hint.className = 'swipe-hint';
+      hint.setAttribute('aria-hidden', 'true');
+      hint.textContent = 'Swipe the table to see more →';
+      box.parentNode.insertBefore(hint, box);
+      box.addEventListener('scroll', () => hint.classList.add('is-done'), { once: true, passive: true });
+    });
+  },
 };
 
 if (document.readyState === 'loading') {

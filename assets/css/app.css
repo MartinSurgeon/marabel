@@ -963,8 +963,13 @@ thead th.col-sticky { background: var(--clr-surface-2); }
   .flex.justify-between.items-center.flex-wrap > :last-child {
     align-self: stretch;
     width: 100%;
+    flex-wrap: wrap;               /* stacked full-width actions, never crushed onto one line */
   }
-  .flex.justify-between.items-center.flex-wrap > :last-child .btn {
+  /* Full width for the page's own action buttons only — never filter
+     chips or tabs in a toolbar (they were stretched into a stacked list) */
+  .flex.justify-between.items-center.flex-wrap > :last-child > .btn:not(.filter-tab):not([role="tab"]),
+  .flex.justify-between.items-center.flex-wrap > :last-child > a.btn:not(.filter-tab):not([role="tab"]),
+  .flex.justify-between.items-center.flex-wrap > .btn:last-child {
     width: 100%;
     justify-content: center;
   }
@@ -1460,4 +1465,176 @@ thead th.col-sticky { background: var(--clr-surface-2); }
   .sheet-item.danger svg {
     color: var(--clr-danger, #dc2626);
   }
+}
+
+/* ══ Phones & touch screens ═════════════════════════════════════════
+   Shared rules so every page works one-handed on a phone (HCI: big
+   targets — Fitts's law; no zoom when typing; actions always reachable).
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* Dialogs: a <form> between .modal and its body/footer must pass the
+   height limit down, or the body cannot scroll and the footer (Save,
+   Complete Registration…) is cut off below the screen. */
+.modal > form,
+.modal > .modal-flex-stack {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.modal > form > .modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.modal > form > .modal-footer { flex-shrink: 0; }
+
+/* Above the phone bottom bar (1000), below the remark picker (1100) */
+.modal-overlay, .modal-backdrop { z-index: 1050; }
+
+@media (max-width: 768px) {
+  /* The sheet fits the visible screen: dvh leaves out the browser's own bars */
+  .modal-overlay .modal,
+  .modal-backdrop .modal,
+  .modal-overlay > div[class~="modal"] {
+    width: 100%;
+    min-width: 0;
+    max-height: 92vh;
+    max-height: calc(100dvh - 24px);
+  }
+  .modal-header { padding: 1.5rem 1.25rem 1rem; }      /* room for the drag handle */
+  .modal-body   { padding: 1.25rem; }
+  .modal-footer {
+    padding: .875rem 1.25rem max(.875rem, env(safe-area-inset-bottom));
+    gap: .625rem;
+    box-shadow: 0 -6px 16px rgba(15, 5, 30, .06);    /* shows there is more above */
+  }
+  .modal-footer > .btn,
+  .modal-footer > button { flex: 1 1 0; justify-content: center; }
+  .modal-close { width: 40px; height: 40px; }
+
+  /* 16px in every field: iPhones zoom the whole page into smaller text */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  select,
+  textarea,
+  .form-control { font-size: 16px !important; }
+}
+
+/* Touch targets: at least 40–44px on phones and touch screens */
+@media (max-width: 768px), (pointer: coarse) {
+  .btn {
+    min-height: 44px;
+    min-width: 44px;
+    justify-content: center;
+  }
+  .btn-sm { min-height: 40px; min-width: 40px; }
+}
+
+/* The dialog box itself takes focus on touch screens: no outline for that */
+.modal:focus { outline: none; }
+
+/* Top bar: a long page title used to push the bell off the screen and
+   widen every admin page (the phone then zoomed out and slid sideways). */
+.header-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.header-actions { flex-shrink: 0; }
+@media (max-width: 768px) {
+  .app-header { gap: .5rem; }
+  .header-actions { gap: .25rem; }
+  .header-actions > .badge { font-size: 11px; padding: .2rem .5rem; white-space: nowrap; }
+}
+
+/* Summary cards: a compact 2 × 2 grid on phones instead of four tall cards
+   stacked one under another (less scrolling before the real content). */
+@media (max-width: 480px) {
+  .stat-grid { grid-template-columns: 1fr 1fr !important; gap: .75rem; }
+  .stat-card { flex-direction: column; align-items: flex-start; gap: .625rem; padding: 1rem; }
+  .stat-card:hover { transform: none; }
+  .stat-icon { width: 36px; height: 36px; }
+  .stat-icon svg { width: 20px; height: 20px; }
+  .stat-label { font-size: .66rem; letter-spacing: .05em; }
+  .stat-value { font-size: 1.6rem; }
+  .stat-sub { margin-top: .25rem; flex-wrap: wrap; }
+}
+
+/* Fixed multi-column layouts written inline (style="grid-template-columns:…")
+   become one column on phones. Self-adjusting auto-fill/auto-fit grids keep
+   their own behaviour; add .keep-cols to keep a row of small numbers. */
+@media (max-width: 1024px) {
+  .grid[style*="--grid-main-sidebar"] { grid-template-columns: 1fr !important; }
+}
+@media (max-width: 640px) {
+  .grid[style*="grid-template-columns"]:not([style*="auto-fill"]):not([style*="auto-fit"]):not(.keep-cols) {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+@media (max-width: 768px) {
+  /* Fixed heights (height:38px…) cut 16px text in half: let fields grow */
+  select.form-control,
+  input.form-control:not([type="checkbox"]):not([type="radio"]) { height: auto !important; min-height: 44px; }
+
+  /* Long paths and codes wrap instead of pushing the page sideways */
+  main code { overflow-wrap: anywhere; word-break: break-word; }
+}
+
+/* "Swipe to see more" cue above wide tables on phones (added by app.js) */
+.swipe-hint {
+  display: flex; align-items: center; justify-content: flex-end; gap: .35rem;
+  margin: 0 0 .4rem; font-size: 12px; font-weight: 600; color: var(--clr-text-muted);
+  transition: opacity .3s;
+}
+.swipe-hint.is-done { opacity: 0; height: 0; margin: 0; overflow: hidden; }
+
+/* A grid column ("1fr") must be allowed to shrink below its widest content,
+   or one wide table pushes the whole column past the screen edge. */
+.grid > * { min-width: 0; }
+
+@media (max-width: 640px) {
+  .year-head { padding: 1rem 1.25rem !important; }
+}
+
+/* Data tables on phones: a clear, finger-sized + / − to open a row's hidden
+   columns. (A page rule with border:none had erased the plugin's own arrow.) */
+table.dataTable.dtr-inline.collapsed > tbody > tr > td.dtr-control {
+  position: relative;
+  padding-left: 44px !important;
+  cursor: pointer;
+}
+table.dataTable.dtr-inline.collapsed > tbody > tr > td.dtr-control:before {
+  content: '+' !important;
+  position: absolute; left: 10px; top: 50%;
+  transform: translateY(-50%);
+  display: block; width: 24px; height: 24px; margin: 0;
+  border: none !important; border-radius: 50%;
+  background: var(--clr-primary-600) !important;
+  color: #fff; font: 700 16px/24px var(--font-sans); text-align: center;
+  box-shadow: 0 2px 4px rgba(105, 43, 196, .3);
+}
+table.dataTable.dtr-inline.collapsed > tbody > tr.dtr-expanded > td.dtr-control:before {
+  content: '−' !important;
+  background: var(--clr-text-muted) !important;
+}
+table.dataTable > tbody > tr.child ul.dtr-details { display: block; width: 100%; }
+table.dataTable > tbody > tr.child ul.dtr-details > li { padding: .55rem 0; border-bottom: 1px solid var(--clr-border); }
+table.dataTable > tbody > tr.child ul.dtr-details > li:last-child { border-bottom: none; }
+table.dataTable > tbody > tr.child span.dtr-title {
+  display: block; min-width: 0; margin-bottom: .15rem;
+  font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--clr-text-muted);
+}
+
+@media (max-width: 640px) {
+  /* Card headings: title and description stack instead of squeezing side by side */
+  .card-header { flex-wrap: wrap; gap: .25rem .75rem; }
+  .card-header > * { min-width: 0; }
+
+  /* SMS settings: key, sender ID and Save stacked full width */
+  .sms-conn-row { flex-direction: column; align-items: stretch !important; gap: 1rem !important; }
+  .sms-conn-row > * { flex: none !important; width: 100%; }
+}
+.swipe-hint { padding: .5rem .75rem 0; }
+
+/* Teacher dashboard counts: compact 2 × 2 on phones, like the admin cards */
+@media (max-width: 480px) {
+  .tdash-stats { grid-template-columns: 1fr 1fr !important; gap: .75rem !important; margin-bottom: 1.5rem !important; }
+  .tdash-stats > .card { flex-direction: column; align-items: flex-start !important; gap: .6rem !important; padding: 1rem !important; }
+  .tdash-stats > .card > div:first-child { width: 36px !important; height: 36px !important; border-radius: 10px !important; }
+  .tdash-stats > .card > div:first-child svg { width: 20px; height: 20px; }
+  .tdash-stats > .card > div:last-child { width: 100%; }
 }

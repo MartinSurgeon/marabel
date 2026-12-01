@@ -75,6 +75,18 @@ table.dataTable tbody td { vertical-align: middle !important; padding: 0.875rem 
 .teacher-classpick:hover { background: var(--clr-surface); }
 .assign-pick-row:hover { background: var(--clr-surface); }
 .assign-pick-row:last-child { border-bottom: none !important; }
+
+/* Phones: search across the full width, filter chips underneath */
+@media (max-width: 768px) {
+  .tt-toolbar { gap: .75rem !important; }
+  .tt-toolbar > :first-child { min-width: 0 !important; width: 100%; }
+  .tt-toolbar > :first-child > div { max-width: none !important; }
+  .tt-toolbar #teacher-search-input { height: 44px !important; }
+  #status-filter-group { gap: .5rem !important; }
+  #status-filter-group .filter-tab { font-size: 13px !important; padding: 0 16px !important; }
+  .view-toggle-btn { width: 44px; height: 44px; }
+  .status-toggle { min-height: 36px; padding: 0 12px !important; font-size: 11px !important; }
+}
 </style>
 
 <?php
@@ -123,7 +135,7 @@ $totalPairings     = count($assignments);
 </div>
 
 <!-- ══ Top KPI Metric Cards (Dashboard Synergy) ══════════════════ -->
-<div class="stat-grid mb-6" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));">
+<div class="stat-grid mb-6" style="grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));">
   <!-- Total Staff -->
   <div class="stat-card" style="border-left: 4px solid var(--clr-primary);">
     <div class="stat-icon" style="--stat-bg: var(--clr-primary-50); --stat-color: var(--clr-primary-600);">
@@ -183,7 +195,7 @@ $totalPairings     = count($assignments);
 </div>
 
 <!-- ══ Search & Filter Toolbar ═══════════════════════════════════ -->
-<div class="card p-3 mb-6 flex items-center justify-between gap-4 flex-wrap" style="border:1px solid var(--clr-border); background:var(--clr-surface); border-radius:14px;">
+<div class="card p-3 mb-6 flex items-center justify-between gap-4 flex-wrap tt-toolbar" style="border:1px solid var(--clr-border); background:var(--clr-surface); border-radius:14px;">
   <!-- Live search input -->
   <div class="flex items-center gap-2 flex-1" style="min-width:240px;">
     <div style="position:relative; width:100%; max-width:380px;">
@@ -193,7 +205,7 @@ $totalPairings     = count($assignments);
   </div>
 
   <!-- Filter Tabs -->
-  <div class="flex items-center gap-1 flex-wrap" id="status-filter-group">
+  <div class="flex items-center gap-1 flex-wrap" id="status-filter-group" role="group" aria-label="Show teachers">
     <button type="button" class="btn btn-sm btn-primary filter-tab active" data-filter="all" onclick="setStatusFilter('all', this)" style="border-radius:9999px; padding:5px 14px; font-size:11px; font-weight:700;">All (<?= $totalTeachers ?>)</button>
     <button type="button" class="btn btn-sm btn-ghost filter-tab" data-filter="active" onclick="setStatusFilter('active', this)" style="border-radius:9999px; padding:5px 14px; font-size:11px; font-weight:700; color:var(--clr-text-muted);">Active (<?= $activeTeachers ?>)</button>
     <button type="button" class="btn btn-sm btn-ghost filter-tab" data-filter="form-master" onclick="setStatusFilter('form-master', this)" style="border-radius:9999px; padding:5px 14px; font-size:11px; font-weight:700; color:var(--clr-text-muted);">Form Masters (<?= $formMastersCount ?>)</button>
@@ -277,11 +289,12 @@ $totalPairings     = count($assignments);
                         <?php endif; ?>
                     </td>
                     <td class="text-center">
-                        <form method="POST" action="<?= $base ?>/admin/teachers" onsubmit="Loader.show()">
+                        <form method="POST" action="<?= $base ?>/admin/teachers" onsubmit="if (!confirm(this.dataset.confirm)) return false; Loader.show();"
+                              data-confirm="<?= htmlspecialchars($t['is_active'] ? 'Make ' . $t['full_name'] . ' inactive? They will not be able to log in until you make them active again.' : 'Make ' . $t['full_name'] . ' active again? They will be able to log in.', ENT_QUOTES) ?>">
                             <?= CSRF::field() ?>
                             <input type="hidden" name="_action" value="teacher_toggle">
                             <input type="hidden" name="teacher_id" value="<?= $t['id'] ?>">
-                            <button type="submit" class="badge <?= $t['is_active'] ? 'badge-success' : 'badge-danger' ?>" style="cursor:pointer; border:none; padding:4px 8px; font-size:9px; font-weight:800; letter-spacing:0.03em;">
+                            <button type="submit" class="badge status-toggle <?= $t['is_active'] ? 'badge-success' : 'badge-danger' ?>" style="cursor:pointer; border:none; padding:4px 8px; font-size:9px; font-weight:800; letter-spacing:0.03em;">
                                 <?= $t['is_active'] ? 'ACTIVE' : 'INACTIVE' ?>
                             </button>
                         </form>
@@ -304,7 +317,7 @@ $totalPairings     = count($assignments);
 </div>
 
 <!-- ══ Grid View Container (Redesigned Compact Modern Cards) ══ -->
-<div id="view-grid" class="grid" style="grid-template-columns:repeat(auto-fill, minmax(330px, 1fr)); gap:1.5rem;">
+<div id="view-grid" class="grid" style="grid-template-columns:repeat(auto-fill, minmax(min(330px, 100%), 1fr)); gap:1.5rem;">
   <?php foreach ($teachers as $t): 
     $tid = (int)$t['id'];
     $classesAssigned = $teacherAssignmentsMap[$tid] ?? [];
@@ -346,12 +359,13 @@ $totalPairings     = count($assignments);
           </div>
         </div>
 
-        <!-- 1-Click Active / Inactive Status Badge -->
-        <form method="POST" action="<?= $base ?>/admin/teachers" class="m-0" onsubmit="Loader.show()">
+        <!-- Active / Inactive status badge (asks first: one stray tap used to lock a teacher out) -->
+        <form method="POST" action="<?= $base ?>/admin/teachers" class="m-0" onsubmit="if (!confirm(this.dataset.confirm)) return false; Loader.show();"
+              data-confirm="<?= htmlspecialchars($t['is_active'] ? 'Make ' . $t['full_name'] . ' inactive? They will not be able to log in until you make them active again.' : 'Make ' . $t['full_name'] . ' active again? They will be able to log in.', ENT_QUOTES) ?>">
           <?= CSRF::field() ?>
           <input type="hidden" name="_action" value="teacher_toggle">
           <input type="hidden" name="teacher_id" value="<?= $t['id'] ?>">
-          <button type="submit" class="badge <?= $t['is_active'] ? 'badge-success' : 'badge-danger' ?>" style="cursor:pointer; border:none; padding:4px 9px; font-size:9px; font-weight:800; letter-spacing:0.04em; border-radius:9999px;" title="Click to toggle active status">
+          <button type="submit" class="badge status-toggle <?= $t['is_active'] ? 'badge-success' : 'badge-danger' ?>" style="cursor:pointer; border:none; padding:4px 9px; font-size:9px; font-weight:800; letter-spacing:0.04em; border-radius:9999px;" title="Click to toggle active status">
             <?= $t['is_active'] ? 'ACTIVE' : 'INACTIVE' ?>
           </button>
         </form>

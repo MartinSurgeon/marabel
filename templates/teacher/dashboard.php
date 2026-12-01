@@ -41,7 +41,7 @@ $userName = Session::get('user_name', 'Teacher');
 </div>
 
 <!-- ── Summary Cards ───────────────────────────────────────── -->
-<div class="grid mb-10 animate-fade-in" style="grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1.5rem;">
+<div class="grid mb-10 animate-fade-in tdash-stats" style="grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 1.5rem;">
     <!-- Students -->
     <div class="card hover-lift" style="display: flex; align-items: center; gap: 1.25rem; padding: 1.5rem; border: 1px solid var(--clr-border);">
         <div style="background: var(--clr-primary-50); color: var(--clr-primary); width: 56px; height: 56px; border-radius: 16px; display: flex; align-items: center; justify-content: center; font-size: 1.5rem;">
@@ -103,7 +103,7 @@ $userName = Session::get('user_name', 'Teacher');
 </div>
 
 <!-- ── Dashboard Content ────────────────────────────────────── -->
-<div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 2rem;">
+<div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 2rem;">
 
     <!-- Role Card: Class Teacher -->
     <?php if (in_array('Class Teacher', $userRoles)): ?>

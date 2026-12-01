@@ -106,7 +106,7 @@ $levelColors = ['LP' => 'success', 'UP' => 'warning', 'JHS' => 'purple'];
     <div style="height:2px; flex:1; background:linear-gradient(to left, var(--clr-primary-200), transparent);"></div>
   </div>
 
-  <div class="grid" style="grid-template-columns:repeat(auto-fill, minmax(280px, 1fr)); gap:1.5rem;">
+  <div class="grid" style="grid-template-columns:repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap:1.5rem;">
     <?php foreach ($levelClasses as $cls): ?>
     <div class="mgmt-card hover-lift">
       <div style="padding:1.5rem 1.5rem 1rem;">

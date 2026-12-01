@@ -246,7 +246,7 @@ $maxLabel = $a ? (float)$a['max_score'] : '';
     <p class="text-muted text-sm">Speed tests and mocks are recorded for WAEC-graded classes (e.g. B9) only.</p>
   </div>
 <?php else: ?>
-  <div class="grid" style="grid-template-columns:repeat(auto-fill, minmax(280px, 1fr)); gap:1.5rem;">
+  <div class="grid" style="grid-template-columns:repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap:1.5rem;">
     <?php foreach ($assignedBundles as $b):
         $total = (int)$b['student_count'];
         $done  = (int)$b['entered_count'];

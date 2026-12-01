@@ -69,18 +69,18 @@ $statusBadges = [
             </div>
         </div>
 
-        <form method="POST" action="<?= $base ?>/admin/sms" style="flex:1; min-width:300px;">
+        <form method="POST" action="<?= $base ?>/admin/sms" style="flex:1; min-width:min(300px, 100%);">
             <?= CSRF::field() ?>
             <input type="hidden" name="_action" value="update_settings">
             <input type="hidden" name="sms_host" value="api.smsonlinegh.com">
             
-            <div style="display:flex; gap:1.5rem; align-items:flex-end;">
+            <div class="sms-conn-row" style="display:flex; gap:1.5rem; align-items:flex-end;">
                 <div style="flex:2;">
                     <label class="form-label" style="text-transform:uppercase; font-size:10px; letter-spacing:0.05em; color:var(--clr-primary); font-weight:800; margin-bottom:6px;">Zenoph API Key</label>
                     <div style="position:relative;">
-                        <input type="password" name="sms_api_key" class="form-control" value="<?= htmlspecialchars(Config::get('sms_api_key', '')) ?>" style="height:42px; padding-right:40px; font-family:var(--font-mono); font-size:12px; border-radius:10px;">
-                        <button type="button" onclick="togglePass(this)" style="position:absolute; right:10px; top:50%; transform:translateY(-50%); border:none; background:none; cursor:pointer; color:var(--clr-text-muted);">
-                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="14" height="14"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+                        <input type="password" name="sms_api_key" class="form-control" value="<?= htmlspecialchars(Config::get('sms_api_key', '')) ?>" style="height:44px; padding-right:48px; font-family:var(--font-mono); font-size:12px; border-radius:10px;">
+                        <button type="button" onclick="togglePass(this)" aria-label="Show or hide the API key" title="Show or hide the API key" style="position:absolute; right:2px; top:50%; transform:translateY(-50%); width:40px; height:40px; display:flex; align-items:center; justify-content:center; border:none; background:none; cursor:pointer; color:var(--clr-text-muted);">
+                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="18" height="18" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                         </button>
                     </div>
                 </div>

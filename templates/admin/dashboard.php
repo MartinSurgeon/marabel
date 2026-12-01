@@ -51,7 +51,7 @@ foreach ($checklist as $step) { if (!$step['done']) { $nextStep = $step; break; 
     <div style="height:100%;width:<?= $checkPct ?>%;background:linear-gradient(to right,#a855f7,#c084fc);border-radius:10px;transition:width 1s ease;"></div>
   </div>
 
-  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:0.75rem;">
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(min(260px, 100%), 1fr));gap:0.75rem;">
     <?php foreach ($checklist as $i => $step): ?>
     <a href="<?= $base . htmlspecialchars($step['link']) ?>" class="checklist-step" data-done="<?= $step['done'] ? '1':'0' ?>" style="display:flex;align-items:flex-start;gap:0.75rem;padding:0.875rem 1rem;background:<?= $step['done'] ? 'rgba(255,255,255,0.06)':'rgba(168,85,247,0.12)' ?>;border:1px solid <?= $step['done'] ? 'rgba(255,255,255,0.08)':'rgba(168,85,247,0.3)' ?>;border-radius:12px;text-decoration:none;transition:background 0.2s;">
       <div style="width:28px;height:28px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;<?= $step['done'] ? 'background:#10b981;color:white;':'background:rgba(168,85,247,0.2);border:2px solid rgba(168,85,247,0.5);color:#c084fc;' ?>font-size:12px;font-weight:800;">
@@ -67,7 +67,7 @@ foreach ($checklist as $step) { if (!$step['done']) { $nextStep = $step; break; 
   </div>
 
   <div style="text-align:right;margin-top:1rem;">
-    <button onclick="dismissChecklist()" style="background:none;border:none;cursor:pointer;color:rgba(255,255,255,0.35);font-size:11px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;">Hide this panel</button>
+    <button type="button" onclick="dismissChecklist()" style="background:none;border:none;cursor:pointer;color:rgba(255,255,255,0.75);font-size:12px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;min-height:40px;padding:0 6px;">Hide this panel</button>
   </div>
 </div>
 <script>
@@ -85,7 +85,7 @@ function dismissChecklist(){
 }
 </script>
 
-<div class="stat-grid mb-8" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));">
+<div class="stat-grid mb-8" style="grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));">
   <!-- Stat Card: Term Info -->
   <div class="stat-card" style="border-left: 4px solid var(--clr-primary);">
     <div class="stat-icon" style="--stat-bg: var(--clr-primary-50); --stat-color: var(--clr-primary-600);">
@@ -206,6 +206,7 @@ function dismissChecklist(){
         <h3 class="m-0" style="font-size:1rem; font-weight:700;">Teacher SBA Commitment</h3>
         <p class="text-xs text-muted m-0" style="font-weight:normal;">Top contributors this term based on subject assignments vs scores entered</p>
       </div>
+      <div style="overflow-x:auto;">
       <table class="table mb-0">
         <thead>
           <tr>
@@ -242,6 +243,7 @@ function dismissChecklist(){
           <?php endif; ?>
         </tbody>
       </table>
+      </div>
     </div>
 
   </div>

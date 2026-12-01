@@ -173,7 +173,7 @@ $base = defined('APP_BASE') ? APP_BASE : '';
 
             <!-- STEP 3: Column Selection -->
             <div class="card p-8 shadow-md relative overflow-hidden">
-                <div class="flex items-center justify-between mb-8">
+                <div class="flex items-center justify-between flex-wrap gap-3 mb-8">
                     <div class="flex items-center gap-3">
                         <div style="width:32px; height:32px; background:#6366f1; color:white; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:900; font-size:14px;">3</div>
                         <h2 style="font-size: 1.125rem; font-weight: 800; margin: 0;">Selection Mapping</h2>
@@ -409,7 +409,7 @@ $base = defined('APP_BASE') ? APP_BASE : '';
 
 .export-cols-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
     gap: 1rem;
 }
 .col-picker {

@@ -97,7 +97,7 @@ $lockedCount     = count(array_filter($classes, fn($c) => !$c['is_published'] &&
 </div>
 
 <!-- ── Class Cards ────────────────────────────────────────── -->
-<div class="grid" style="grid-template-columns:repeat(auto-fill, minmax(380px, 1fr)); gap:1.5rem;">
+<div class="grid" style="grid-template-columns:repeat(auto-fill, minmax(min(380px, 100%), 1fr)); gap:1.5rem;">
   <?php foreach ($classes as $c):
     $students         = (int)$c['student_count'];
     $totalSubj        = (int)$c['total_subjects'];

@@ -60,11 +60,14 @@ div.dt-container .dt-paging .dt-paging-button { padding: 0.5rem 1rem; border-rad
 div.dt-container .dt-paging .dt-paging-button:hover { background: var(--clr-surface-2) !important; }
 div.dt-container .dt-paging .dt-paging-button.current { background: var(--clr-primary) !important; color: white !important; border-color: var(--clr-primary) !important; font-weight: 700; }
 table.dataTable thead th { border-bottom: 2px solid var(--clr-border) !important; color: var(--clr-text-muted); text-transform: uppercase; font-size: 11px; font-weight: 800; letter-spacing: 0.05em; padding: 1rem 0.75rem !important; }
-/* Responsive '+' control styling */
-table.dataTable.dtr-inline.collapsed > tbody > tr > td.dtr-control:before { 
-    background-color: var(--clr-primary) !important;
-    border: none !important;
-    box-shadow: 0 2px 4px rgba(105, 43, 196, 0.3) !important;
+/* Phones: Name + Actions only; ID, parent, class and status open under the + */
+@media (max-width: 640px) {
+    #student-table td, #student-table th { white-space: normal; padding-right: .5rem !important; }
+    #student-table td:not(.dtr-control), #student-table th { padding-left: .5rem !important; }   /* keep room for the + */
+    #student-table td:nth-child(2) > div > div:first-child { display: none !important; }   /* initial-letter avatar */
+    #student-table .pr-8 { padding-right: .5rem !important; }
+    #student-table td .flex.justify-end { gap: .25rem !important; }
+    #student-table td .flex.justify-end .btn { min-width: 36px; min-height: 36px; padding: 0 !important; }
 }
 </style>
 
@@ -138,7 +141,7 @@ table.dataTable.dtr-inline.collapsed > tbody > tr > td.dtr-control:before {
     <table class="table display responsive nowrap" style="width:100%; margin-bottom:0;" id="student-table">
       <thead>
         <tr>
-          <th class="all" style="padding-left:2rem;">ID</th>
+          <th class="not-mobile" style="padding-left:2rem;">ID</th>
           <th class="all">Full Name</th>
           <th class="min-desktop">Parent/Guardian</th>
           <th class="min-tablet">Class Placement</th>

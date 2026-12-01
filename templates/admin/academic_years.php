@@ -74,7 +74,7 @@ function fmtDate(?string $d): string {
 
   <div class="card" style="padding:0; overflow:hidden;" data-year-id="<?= $year['id'] ?>">
     <!-- Year Header -->
-    <div class="card-header flex justify-between items-center" style="padding:1.5rem 2rem; background:<?= $year['is_active'] ? 'var(--clr-primary-50)' : 'var(--clr-surface)' ?>; margin:0; border-bottom:1px solid var(--clr-border);">
+    <div class="card-header flex justify-between items-center flex-wrap year-head" style="gap:1rem; padding:1.5rem 2rem; background:<?= $year['is_active'] ? 'var(--clr-primary-50)' : 'var(--clr-surface)' ?>; margin:0; border-bottom:1px solid var(--clr-border);">
       <div class="flex items-center" style="gap:1.25rem;">
         <div style="background:var(--clr-primary-600); color:#fff; width:52px; height:52px; display:flex; align-items:center; justify-content:center; border-radius:var(--radius-md); box-shadow:var(--shadow-purple);">
            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="24" height="24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>

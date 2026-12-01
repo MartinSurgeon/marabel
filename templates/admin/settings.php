@@ -30,7 +30,7 @@ $stampPath = $getSettingImagePath('school_stamp');
 </div>
 
 <!-- ── BRANDING & IDENTITY SECTION ────────────────────────────── -->
-<div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(450px, 1fr)); gap: 1.5rem; margin-bottom: 2.5rem;">
+<div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(min(450px, 100%), 1fr)); gap: 1.5rem; margin-bottom: 2.5rem;">
     
     <!-- Branding Card -->
     <div class="card" style="padding: 2rem; border-color: rgba(126, 43, 179, 0.15);">
@@ -86,10 +86,11 @@ $stampPath = $getSettingImagePath('school_stamp');
                     <?php if (Config::get('school_logo')): ?>
                         <button type="button" 
                                 onclick="confirmDelete('logo', 'revert to the default system logo')" 
-                                style="position:absolute; top:4px; right:4px; width:22px; height:22px; border-radius:50%; background:rgba(239,68,68,0.1); border:none; color:#ef4444; cursor:pointer; display:flex; align-items:center; justify-content:center; transition:background 0.2s;"
+                                aria-label="Remove the school logo" title="Remove the school logo"
+                                style="position:absolute; top:2px; right:2px; width:36px; height:36px; border-radius:50%; background:rgba(239,68,68,0.1); border:none; color:#ef4444; cursor:pointer; display:flex; align-items:center; justify-content:center; transition:background 0.2s;"
                                 onmouseenter="this.style.background='rgba(239,68,68,0.2)'"
                                 onmouseleave="this.style.background='rgba(239,68,68,0.1)'">
-                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" width="12" height="12"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" width="16" height="16" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
                         </button>
                     <?php endif; ?>
                 </div>
@@ -164,7 +165,7 @@ $stampPath = $getSettingImagePath('school_stamp');
 </div>
 
 <!-- ── SIGNATURES & STAMPS SECTION ────────────────────────────── -->
-<div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(350px, 1fr)); gap: 1.5rem;">
+<div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(min(350px, 100%), 1fr)); gap: 1.5rem;">
     
     <!-- Signature Card -->
     <div class="card" style="padding: 1.5rem;">

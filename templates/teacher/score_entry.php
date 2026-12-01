@@ -28,7 +28,7 @@ $base = defined('APP_BASE') ? APP_BASE : '';
     </p>
   </div>
   
-  <div class="flex items-center gap-3">
+  <div class="flex items-center gap-3 flex-wrap">
     <div id="save-indicator" class="flex items-center gap-2 px-4 py-2 rounded-full border border-transparent transition-all" style="font-size:12px; font-weight:700;">
        <!-- Dynamically filled by JS -->
     </div>
@@ -151,9 +151,7 @@ $base = defined('APP_BASE') ? APP_BASE : '';
           <th style="width:280px; text-align:left; padding:1rem; position:sticky; left:0; background:inherit; z-index:11; border-right:1px solid var(--clr-border);">
             <div style="display:flex; justify-content:space-between; align-items:center;">
               <span>Student Name</span>
-              <button id="sort-names" class="text-primary hover:bg-slate-200/50 p-1 rounded transition-colors" title="Toggle Name Sort" style="border:none; background:transparent; cursor:pointer; color:var(--clr-primary);">
-                <i class="fas fa-sort"></i>
-              </button>
+              <button id="sort-names" type="button" class="sort-names-btn" title="Sort names" aria-label="Names sorted A to Z. Tap to sort Z to A.">A–Z</button>
             </div>
           </th>
           <th style="width:100px; text-align:center; padding:1rem;">Class Test (15)</th>
@@ -272,7 +270,7 @@ $base = defined('APP_BASE') ? APP_BASE : '';
         <p class="text-muted text-sm">You haven't been assigned any classes for score entry this term.</p>
     </div>
   <?php else: ?>
-    <div class="grid" style="grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1.5rem;">
+    <div class="grid" style="grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 1.5rem;">
       <?php foreach ($assignedBundles as $b): 
           $totalSt    = (int)$b['student_count'];
           $sbaDone    = (int)$b['sba_completed_count'];   // all 4 components entered
@@ -362,6 +360,11 @@ $base = defined('APP_BASE') ? APP_BASE : '';
 /* Plain-language count under each progress bar on the subject cards */
 .score-progress-note { margin:.45rem 0 0; font-size:12px; line-height:1.4; color:var(--clr-text-muted); }
 .score-progress-warn { color:#b45309; font-weight:600; }
+
+/* Name sort toggle: a clear text label and a finger-sized target */
+.sort-names-btn { min-width:44px; min-height:32px; padding:0 8px; border:1px solid var(--clr-border); border-radius:8px;
+  background:var(--clr-surface); color:var(--clr-primary); font-size:11px; font-weight:800; cursor:pointer; }
+.sort-names-btn:hover { background:var(--clr-primary-50, #f5f3ff); }
 
 .table-sba input.score-input {
   width: 100%;
@@ -551,7 +554,11 @@ document.addEventListener('DOMContentLoaded', () => {
         tbody.appendChild(row);
       });
 
-      sortBtn.innerHTML = `<i class="fas fa-sort-alpha-${sortOrder === 'asc' ? 'down' : 'up'}"></i>`;
+      // Font Awesome is not loaded anywhere: show the order as text instead of an icon
+      sortBtn.textContent = sortOrder === 'asc' ? 'A–Z' : 'Z–A';
+      sortBtn.setAttribute('aria-label', sortOrder === 'asc'
+        ? 'Names sorted A to Z. Tap to sort Z to A.'
+        : 'Names sorted Z to A. Tap to sort A to Z.');
     });
   }
 
