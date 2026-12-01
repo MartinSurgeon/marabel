@@ -359,6 +359,8 @@ is "All pages load without server errors" "${BAD:-none}" "none"
 echo; echo "SAFETY NETS"
 is "Score and remark changes are recorded in the audit log" "$(q "SELECT COUNT(DISTINCT action) >= 2 FROM audit_log WHERE action IN ('score_update','remark_update','attendance_update')")" "1"
 is "Database blocks an impossible rating even if code fails" "$("$MYSQL" -uroot "$TEST_DB" -e "UPDATE student_remarks SET attitude=9 WHERE student_id=$K" 2>&1 | grep -c -i 'constraint')" "1"
+LINT=$("$PHP" "$HERE/lint_templates.php")
+is "Page helpers are declared before they are used (parent portal crash)" "${LINT:-none}" "none"
 
 echo; echo "PHP errors/warnings during the run:"
 ERRS=$(sed 's/^\[[^]]*\] //' "$OUT/php_errors.log" | grep -v "DB_NAME already defined" | grep -E "PHP (Fatal|Warning|Notice|Deprecated)" | sort | uniq -c)
