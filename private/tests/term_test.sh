@@ -305,6 +305,47 @@ form admin /admin/sms _action=check_delivery
 is "Check delivery runs and reports back" "$(grep -c 'Checked [0-9]* message' "$OUT/last.html" | awk '{print ($1>0)?1:0}')" "1"
 is "A checked message is stamped so the next click moves on" "$(q "SELECT status_checked_at IS NOT NULL FROM sms_logs WHERE id=$SMSID")" "1"
 
+echo; echo "DATA EXPORT — every kind, including last year's term after promotion"
+xp() {  # xp <file> k=v ...   admin downloads an export into $OUT/<file> (headers in <file>.h)
+  local o=$1; shift; local a=(); for kv in "$@"; do a+=(--data-urlencode "$kv"); done
+  curl -s -b "$OUT/admin.jar" -c "$OUT/admin.jar" -D "$OUT/$o.h" -o "$OUT/$o" \
+       --data-urlencode "_csrf_token=${TOK[admin]}" -d _action=generate_export "${a[@]}" "$BASE/admin/export"
+}
+sheet() { "$PHP" -r '$z = new ZipArchive; if ($z->open($argv[1]) !== true) exit("not a zip"); echo $z->getFromName("xl/worksheets/sheet1.xml");' "$OUT/$1"; }
+xp res8a.csv export_type=results export_format=csv term_id=$TM class_id=$C8A download_token=testtoken42 \
+   "columns[]=class_name" "columns[]=subject_scores" "columns[]=report_status"
+is "Last year's results list children in the class they were in then" "$(grep -c '"BASIC 8 A"' "$OUT/res8a.csv")" "2"
+is "…with a column per subject and the report status" "$(head -1 "$OUT/res8a.csv" | grep -c 'English Language')$(grep -c ',Published' "$OUT/res8a.csv")" "12"
+is "The page is told the download started (stops its spinner)" "$(grep -c 'export_done=testtoken42' "$OUT/res8a.csv.h")" "1"
+xp res9a.xlsx export_type=results export_format=excel term_id=$TM class_id=$C9A "columns[]=class_position" "columns[]=aggregate_grade"
+is "Excel download is a real .xlsx workbook" "$(grep -ci '^content-type: application/vnd.openxmlformats' "$OUT/res9a.xlsx.h")" "1"
+is "Graduates still appear in their final term's results" "$(sheet res9a.xlsx | grep -o 'Test9' | wc -l)" "5"
+xp wrong.csv export_type=results export_format=csv term_id=$TM class_id=$N9A
+is "A class from another year is refused with a message, not an empty file" "$(grep -ci '^location' "$OUT/wrong.csv.h")$(get admin /admin/export | grep -c 'is not a class in')" "11"
+xp att9a.csv export_type=attendance export_format=csv term_id=$TM class_id=$C9A "columns[]=days_present" "columns[]=days_absent"
+is "Last year's attendance: graduates' 55 of 60 days, 5 absent" "$(grep -c ',55,5$' "$OUT/att9a.csv")" "5"
+xp none.csv export_type=results export_format=csv term_id=$TN class_id=all
+is "Nothing recorded yet: a message instead of an empty file" "$(get admin /admin/export | grep -c 'No results recorded')" "1"
+xp staff.csv export_type=staff export_format=csv status=active "columns[]=email" "columns[]=password_hash" "columns[]=student_id_number"
+is "Teachers export has teacher columns only (unknown ones ignored)" "$(head -1 "$OUT/staff.csv" | sed 's/^\xEF\xBB\xBF//' | tr -d '\r')" '"Full Name",Email'
+xp stu.csv export_type=students export_format=csv class_id=$N9B status=active "columns[]=class_name"
+is "Students export keeps the section (BASIC 9 B, not BASIC 9)" "$(grep -c '"BASIC 9 B"' "$OUT/stu.csv")" "2"
+q "INSERT INTO sms_logs (recipient_phone, message, sms_type, status) VALUES ('0200000004','Welcome! Password: SecretPass99 Please change it.','broadcast','sent')"
+xp sms.csv export_type=sms export_format=csv "columns[]=recipient_phone" "columns[]=message"
+is "SMS export keeps the phone's 0 and hides passwords" "$(grep -c '0200000004' "$OUT/sms.csv")$(grep -c 'SecretPass99' "$OUT/sms.csv")" "10"
+is "Teacher score sheet downloads as .xlsx" "$(curl -s -o /dev/null -w '%{content_type}' -b "$OUT/subj.jar" "$BASE/teacher/export-scores?id=$ENG9&format=excel")" "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+xpre() {  # xpre k=v ...   the page's "Your file" check: what a download would contain, as JSON
+  local a=(); for kv in "$@"; do a+=(--data-urlencode "$kv"); done
+  curl -s -b "$OUT/admin.jar" --data-urlencode "_csrf_token=${TOK[admin]}" -d _action=preview "${a[@]}" "$BASE/admin/export"
+}
+is "Your file: counts last year's class and names the file before downloading" \
+   "$(xpre export_type=results export_format=csv term_id=$TM class_id=$C8A "columns[]=class_name" | "$PHP" -r '$d = json_decode(stream_get_contents(STDIN), true); echo $d["rows"], "|", str_contains($d["filename"], "Results - BASIC 8 A - "), "|", str_ends_with($d["filename"], ".csv");')" "2|1|1"
+is "Your file: says why there is nothing to download (no empty file)" \
+   "$(xpre export_type=results term_id=$TN class_id=all | grep -c '"ok":false.*No results recorded')" "1"
+PAGE=$(xpre export_type=staff > /dev/null; get admin /admin/export)   # the last download was SMS History
+is "Your file: checking does not change the remembered choices" \
+   "$(echo "$PAGE" | grep -c 'value="staff" class="xp-radio" checked')$(echo "$PAGE" | grep -c 'value="sms" class="xp-radio" checked')" "01"
+
 echo; echo "TELEGRAM — commands, alerts and digests (fake Telegram API)"
 hook 555 "/status" > /dev/null
 is "/status answers with System Check" "$(tgsent 555 'Live version')" "1"

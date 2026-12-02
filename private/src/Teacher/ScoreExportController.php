@@ -8,7 +8,7 @@
  *   GET /teacher/export-scores?id=<csId>&format=pdf&layout=full → Full landscape SBA sheet
  *   GET /teacher/export-scores?id=all&format=pdf                → Bulk print all assigned subjects
  *   GET /teacher/export-scores?id=<csId>&format=csv             → CSV download
- *   GET /teacher/export-scores?id=<csId>&format=excel           → SpreadsheetML .xls download
+ *   GET /teacher/export-scores?id=<csId>&format=excel           → Excel workbook (.xlsx) download
  *
  * Access: admin (all classes) | teacher (own assigned class/subject only)
  */
@@ -449,16 +449,16 @@ HTML;
         fprintf($out, chr(0xEF) . chr(0xBB) . chr(0xBF));
 
         // Metadata rows
-        fputcsv($out, ['# School', \Config::get('school_name', 'Uaddara Basic School')]);
-        fputcsv($out, ['# Class', $cs['class_name'] . ($cs['section'] ? " ({$cs['section']})" : '')]);
-        fputcsv($out, ['# Subject', $cs['subject_name']]);
-        fputcsv($out, ['# Term', $cs['term_name']]);
-        fputcsv($out, ['# Academic Year', $cs['year_name']]);
-        fputcsv($out, ['# Generated', date('d M Y, g:i A')]);
-        fputcsv($out, []);
+        $this->csvLine($out, ['# School', \Config::get('school_name', 'Uaddara Basic School')]);
+        $this->csvLine($out, ['# Class', $cs['class_name'] . ($cs['section'] ? " ({$cs['section']})" : '')]);
+        $this->csvLine($out, ['# Subject', $cs['subject_name']]);
+        $this->csvLine($out, ['# Term', $cs['term_name']]);
+        $this->csvLine($out, ['# Academic Year', $cs['year_name']]);
+        $this->csvLine($out, ['# Generated', date('d M Y, g:i A')]);
+        $this->csvLine($out, []);
 
         // Headers
-        fputcsv($out, [
+        $this->csvLine($out, [
             '#', 'Student ID', 'Student Name', 'Gender',
             'Class Test (15)', 'Group Work (15)', 'Project (15)', 'Indiv. Test (15)',
             'SBA Total (60)', 'SBA (50%)',
@@ -477,7 +477,7 @@ HTML;
                 ? round((float)$classScore + (float)$examScore, 0)
                 : '';
 
-            fputcsv($out, [
+            $this->csvLine($out, [
                 $i + 1,
                 $s['student_id_number'],
                 $s['full_name'],
@@ -498,108 +498,64 @@ HTML;
         exit;
     }
 
-    // ── Excel (SpreadsheetML) Download ────────────────────────────
+    /** One CSV line. The escape character is given, as PHP 8.4 deprecates leaving it out. */
+    private function csvLine($out, array $fields): void {
+        fputcsv($out, $fields, ',', '"', '');
+    }
 
+    // ── Excel (.xlsx) Download ────────────────────────────────────
+
+    /**
+     * A real .xlsx (the old Excel-2003 XML saved as .xls made Excel warn that the
+     * file "might be corrupted or unsafe", and phones could not open it).
+     */
     private function streamExcel(array $cs, array $students, array $sbaMap, array $examMap): never {
-        $filename = $this->buildFilename($cs, 'xls');
-        $school   = htmlspecialchars(\Config::get('school_name', 'Uaddara Basic School'));
-        $class    = htmlspecialchars($cs['class_name'] . ($cs['section'] ? " ({$cs['section']})" : ''));
-        $subject  = htmlspecialchars($cs['subject_name']);
-        $term     = htmlspecialchars($cs['term_name']);
-        $year     = htmlspecialchars($cs['year_name']);
-        $generated = date('d M Y, g:i A');
+        require_once PRIVATE_PATH . '/src/Helpers/XlsxWriter.php';
 
-        header('Content-Type: application/vnd.ms-excel; charset=UTF-8');
-        header("Content-Disposition: attachment; filename=\"{$filename}\"");
-        header('Pragma: no-cache');
-        header('Expires: 0');
+        $school = \Config::get('school_name', 'Uaddara Basic School');
+        $class  = $cs['class_name'] . ($cs['section'] ? " ({$cs['section']})" : '');
+        $num    = fn($v) => ($v === null || $v === '') ? null : (float)$v;
 
-        echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
-        echo '<?mso-application progid="Excel.Sheet"?>' . "\n";
-        echo '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"'
-           . ' xmlns:o="urn:schemas-microsoft-com:office:office"'
-           . ' xmlns:x="urn:schemas-microsoft-com:office:excel"'
-           . ' xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">' . "\n";
-
-        echo '<Styles>'
-           . '<Style ss:ID="sTitle"><Font ss:Bold="1" ss:Size="14"/></Style>'
-           . '<Style ss:ID="sMeta"><Font ss:Italic="1" ss:Color="#777777"/></Style>'
-           . '<Style ss:ID="sHeader"><Font ss:Bold="1"/><Interior ss:Color="#6D28D9" ss:Pattern="Solid"/><Font ss:Color="#FFFFFF" ss:Bold="1"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1"/></Borders></Style>'
-           . '<Style ss:ID="sSubHeader"><Font ss:Bold="1"/><Interior ss:Color="#EDE9FE" ss:Pattern="Solid"/><Font ss:Color="#4C1D95" ss:Bold="1"/></Style>'
-           . '<Style ss:ID="sNumber"><NumberFormat ss:Format="0.##"/></Style>'
-           . '<Style ss:ID="sBold"><Font ss:Bold="1"/></Style>'
-           . '<Style ss:ID="sTotal"><Font ss:Bold="1" ss:Size="11"/><Interior ss:Color="#F5F3FF" ss:Pattern="Solid"/></Style>'
-           . '</Styles>' . "\n";
-
-        echo '<Worksheet ss:Name="Score List"><Table>' . "\n";
-
-        // Column widths
-        $widths = [30, 70, 160, 50, 70, 70, 70, 70, 70, 70, 70, 70, 70];
-        foreach ($widths as $w) {
-            echo "<Column ss:Width=\"{$w}\"/>\n";
-        }
-
-        // Metadata rows
-        echo "<Row><Cell ss:StyleID=\"sTitle\"><Data ss:Type=\"String\">{$school} — Score List</Data></Cell></Row>\n";
-        echo "<Row><Cell ss:StyleID=\"sMeta\"><Data ss:Type=\"String\">{$class} · {$subject} · {$term} · {$year}</Data></Cell></Row>\n";
-        echo "<Row><Cell ss:StyleID=\"sMeta\"><Data ss:Type=\"String\">Generated: {$generated}</Data></Cell></Row>\n";
-        echo "<Row/>\n";
-
-        // Header row
-        $headers = [
+        $x = new XlsxWriter('Score List');
+        $x->row(["{$school} — Score List"], 'title');
+        $x->row(["{$class} · {$cs['subject_name']} · {$cs['term_name']} · {$cs['year_name']}"], 'meta');
+        $x->row(['Generated: ' . date('d M Y, g:i A')], 'meta');
+        $x->row([]);
+        $x->row([
             '#', 'Student ID', 'Student Name', 'Gender',
             'Class Test (15)', 'Group Work (15)', 'Project (15)', 'Indiv. Test (15)',
             'SBA Total (60)', 'SBA (50%)',
             'Exam Raw (100)', 'Exam (50%)',
             'Total (100)',
-        ];
-        echo "<Row>\n";
-        foreach ($headers as $h) {
-            echo '<Cell ss:StyleID="sHeader"><Data ss:Type="String">' . htmlspecialchars($h) . "</Data></Cell>\n";
-        }
-        echo "</Row>\n";
+        ], 'banner');
 
-        // Data rows
         foreach ($students as $i => $s) {
-            $sid  = $s['id'];
-            $sba  = $sbaMap[$sid]  ?? [];
-            $exam = $examMap[$sid] ?? [];
-
+            $sba  = $sbaMap[$s['id']]  ?? [];
+            $exam = $examMap[$s['id']] ?? [];
             $classScore = $sba['class_score'] ?? null;
             $examScore  = $exam['exam_score']  ?? null;
             $overall    = ($classScore !== null || $examScore !== null)
                 ? (int)round((float)$classScore + (float)$examScore, 0)
                 : null;
 
-            echo "<Row>\n";
-            $this->xlsCell($i + 1, 'Number');
-            $this->xlsCell($s['student_id_number'], 'String');
-            $this->xlsCell($s['full_name'], 'String', 'sBold');
-            $this->xlsCell($s['gender'] ?? '', 'String');
-            $this->xlsCell($sba['class_test']     ?? null, 'Number');
-            $this->xlsCell($sba['group_work']      ?? null, 'Number');
-            $this->xlsCell($sba['project']         ?? null, 'Number');
-            $this->xlsCell($sba['individual_test'] ?? null, 'Number');
-            $this->xlsCell($sba['sub_total']       ?? null, 'Number', 'sBold');
-            $this->xlsCell($classScore,               'Number', 'sBold');
-            $this->xlsCell($exam['raw_score']      ?? null, 'Number');
-            $this->xlsCell($examScore,                'Number', 'sBold');
-            $this->xlsCell($overall,                  'Number', 'sTotal');
-            echo "</Row>\n";
+            $x->row([
+                $i + 1,
+                (string)$s['student_id_number'],
+                ['v' => $s['full_name'], 's' => 'bold'],
+                (string)($s['gender'] ?? ''),
+                $num($sba['class_test']      ?? null),
+                $num($sba['group_work']      ?? null),
+                $num($sba['project']         ?? null),
+                $num($sba['individual_test'] ?? null),
+                ['v' => $num($sba['sub_total'] ?? null), 's' => 'bold'],
+                ['v' => $num($classScore), 's' => 'bold'],
+                $num($exam['raw_score'] ?? null),
+                ['v' => $num($examScore), 's' => 'bold'],
+                ['v' => $overall, 's' => 'total'],
+            ]);
         }
-
-        echo '</Table></Worksheet></Workbook>' . "\n";
+        $x->widths([5, 11, 34, 9, 11, 11, 11, 11, 11, 10, 11, 10, 10]);
+        $x->send($this->buildFilename($cs, 'xlsx'));
         exit;
-    }
-
-    /** Emit a single SpreadsheetML Cell. */
-    private function xlsCell(mixed $val, string $type = 'String', string $style = ''): void {
-        if ($val === null || $val === '') {
-            echo "<Cell><Data ss:Type=\"String\"></Data></Cell>\n";
-            return;
-        }
-        $styleAttr = $style ? " ss:StyleID=\"{$style}\"" : '';
-        $escaped   = htmlspecialchars((string)$val);
-        echo "<Cell{$styleAttr}><Data ss:Type=\"{$type}\">{$escaped}</Data></Cell>\n";
     }
 }
