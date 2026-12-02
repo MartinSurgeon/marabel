@@ -269,15 +269,49 @@ is "Subject teacher who doesn't teach the class cannot open its reports" "$BLOCK
 is "Subject teacher of the class can open its report" "$(code subj "/report?student=$E8&term=$TM")" "200"
 
 # ════════════════════════════════════════════════════════════
-echo; echo "END OF YEAR — promotion and year transition"
+echo; echo "NEXT YEAR — set up its calendar early"
 form admin /admin/years _action=year_store year_name=2099/2100 clone_classes=1 clone_source_year_id=$Y1
 Y2=$(q "SELECT id FROM academic_years WHERE year_name='2099/2100'")
 form admin /admin/years _action=term_store academic_year_id=$Y2 term_number=1 name="Term 1" total_school_days=65 start_date=2099-09-08 end_date=2099-12-18 next_term_begins=2100-01-06
 TN=$(q "SELECT id FROM terms WHERE academic_year_id=$Y2")
+
+echo; echo "SESSION TRANSITION — nothing changes until the checks pass"
+form admin /admin/transition _action=year_transition source_year_id=$Y1 target_year_id=$Y2 target_term_id=$TN
+is "New year is refused while students have no promotion decision" "$(flashed danger)$(q "SELECT is_active FROM terms WHERE id=$TM")" "11"
+form admin /admin/transition _action=term_transition source_term_id=$TM target_term_id=0
+is "Next term is refused until Term 2 is set up" "$(flashed danger)$(q "SELECT is_active FROM terms WHERE id=$TM")" "11"
+form admin /admin/years _action=term_store academic_year_id=$Y1 term_number=2 name="Term 2" total_school_days=60 start_date=2099-01-06 end_date=2099-01-01 return=term
+is "A term that ends before it starts is refused" "$(flashed danger)$(q "SELECT COUNT(*) FROM terms WHERE academic_year_id=$Y1")" "11"
+form admin /admin/years _action=term_store academic_year_id=$Y1 term_number=2 name="Term 2" total_school_days=60 start_date=2098-12-01 end_date=2099-04-09 return=term
+is "A term whose dates overlap another term is refused" "$(flashed danger)$(q "SELECT COUNT(*) FROM terms WHERE academic_year_id=$Y1")" "11"
+form admin /admin/years _action=term_store academic_year_id=$Y1 term_number=2 name="Term 2" total_school_days=60 start_date=2099-01-06 end_date=2099-04-09 next_term_begins=2099-04-01 return=term
+is "'Next term begins' before the term ends is refused" "$(flashed danger)$(q "SELECT COUNT(*) FROM terms WHERE academic_year_id=$Y1")" "11"
+form admin /admin/years _action=term_store academic_year_id=$Y1 term_number=2 name="Term 2" total_school_days=60 start_date=2099-01-06 end_date=2099-04-09 next_term_begins=2099-04-26 return=term
+T2=$(q "SELECT id FROM terms WHERE academic_year_id=$Y1 AND term_number=2")
+is "Setting up Term 2 from the checklist goes back to the checklist" "$(grep -c 'Term 2 is set up' "$OUT/last.html" | awk '{print ($1>0)?1:0}')" "1"
+N_TM=$(q "SELECT COUNT(*) FROM class_subjects WHERE term_id=$TM")
+form admin /admin/transition _action=term_transition source_term_id=$TM target_term_id=$T2
+is "Next term: Term 2 becomes current with every subject teacher copied" "$(q "SELECT is_active FROM terms WHERE id=$T2")$(q "SELECT is_active FROM terms WHERE id=$TM")|$(q "SELECT COUNT(*) FROM class_subjects WHERE term_id=$T2")" "10|$N_TM"
+form admin /admin/transition _action=term_transition source_term_id=$TM target_term_id=$T2
+is "Sending the same form twice changes nothing" "$(flashed info)|$(q "SELECT COUNT(*) FROM class_subjects WHERE term_id=$T2")" "1|$N_TM"
+is "The term change is in the audit log, with who did it" "$(q "SELECT COUNT(*) FROM audit_log WHERE action='term_transition' AND record_id=$T2 AND user_id IS NOT NULL")" "1"
+form admin /admin/years _action=term_delete term_id=$T2
+is "The current term cannot be deleted" "$(flashed danger)$(q "SELECT COUNT(*) FROM terms WHERE id=$T2")" "11"
+form admin /admin/years _action=year_store year_name=2100/2102
+is "A year name that isn't two years in a row is refused" "$(flashed danger)$(q "SELECT COUNT(*) FROM academic_years WHERE year_name='2100/2102'")" "10"
+form admin /admin/years _action=year_store year_name=2100/2101 add_terms=1
+Y3=$(q "SELECT id FROM academic_years WHERE year_name='2100/2101'")
+is "A new year can be created with its three terms" "$(q "SELECT GROUP_CONCAT(term_number ORDER BY term_number) FROM terms WHERE academic_year_id=$Y3")" "1,2,3"
+form admin /admin/years _action=year_delete year_id=$Y3
+is "An empty year is deleted with its empty terms" "$(q "SELECT COUNT(*) FROM terms WHERE academic_year_id=$Y3")$(q "SELECT COUNT(*) FROM academic_years WHERE id=$Y3")" "00"
+
+echo; echo "END OF YEAR — promotion, then the new year"
 form admin /admin/promotions _action=auto_promote class_id=$C8A year_id=$Y1 next_year_id=$Y2 target_class_id="auto:BASIC 9" threshold=0
 form admin /admin/promotions _action=auto_promote class_id=$C8B year_id=$Y1 next_year_id=$Y2 target_class_id="auto:BASIC 9" threshold=0
 form admin /admin/promotions _action=auto_promote class_id=$C9A year_id=$Y1 next_year_id=$Y2 threshold=0
 form admin /admin/transition _action=year_transition source_year_id=$Y1 target_year_id=$Y2 target_term_id=$TN
+is "New year: its Term 1 is the current term" "$(q "SELECT id FROM terms WHERE is_active=1")|$(q "SELECT id FROM academic_years WHERE is_active=1")" "$TN|$Y2"
+is "New year: subject teachers carried into Term 1 from this year (not another year)" "$(q "SELECT COUNT(*) FROM class_subjects WHERE term_id=$TN")" "$N_TM"
 
 N9A=$(q "SELECT id FROM classes WHERE academic_year_id=$Y2 AND class_name='BASIC 9' AND section='A'")
 N9B=$(q "SELECT id FROM classes WHERE academic_year_id=$Y2 AND class_name='BASIC 9' AND section='B'")
@@ -383,7 +417,7 @@ is "/unlink stops alerts for that chat" "$(tgjson telegram.json chats)" ""
 
 echo; echo "EVERY PAGE OPENS (admin, subject teacher, form teacher)"
 BAD=""
-for p in /admin /admin/years /admin/transition /admin/classes /admin/subjects /admin/teachers /admin/students \
+for p in /admin /admin/years /admin/transition "/admin/transition?task=year" /admin/classes /admin/subjects /admin/teachers /admin/students \
          /admin/import /admin/export /admin/publish /admin/settings /admin/sms /admin/promotions /admin/remarks /admin/system-check /admin/telegram \
          /admin/assessments "/admin/publish/print?class_id=$C9A&term_id=$TM" "/assessments/results?assessment=$MOCK&class=$C9A" \
          /teacher /teacher/scores "/teacher/scores?id=$ENG9" /teacher/import /teacher/reports /teacher/assessments \

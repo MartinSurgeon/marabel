@@ -21,6 +21,7 @@ class SystemStatus {
         'private/src/Helpers/ResultCalculator.php' => 'Report card totals',
         'private/src/Helpers/RemarkBank.php'       => 'Quick remarks (both remark pages)',
         'private/src/Helpers/XlsxWriter.php'       => 'Excel downloads (Data Export, score sheets)',
+        'private/src/Helpers/SchoolCalendar.php'   => 'Academic Years & Terms, Session Transition',
         'private/cli/telegram.php'                 => 'Telegram deploy, activity and morning messages',
         'templates/layout/header.php'              => 'Page layout',
         'templates/layout/sidebar.php'             => 'Page layout',

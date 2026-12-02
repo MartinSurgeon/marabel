@@ -1,380 +1,674 @@
 <?php
 /**
- * Academic Years & Terms Management View
- * Uaddara Basic School — SBA Management System
- * HCI/UX: Modal-driven CRUD, empty states, active state badges, confirmations
+ * Academic Years & Terms — the school calendar.
+ *
+ * One card per year with its three term slots. The current year comes first,
+ * later years next, earlier years folded away. A term card opens one dialog
+ * that holds everything about that term (dates, make current, delete), so the
+ * page itself carries no rows of small buttons.
  */
 $pageTitle = 'Academic Years & Terms';
 include __DIR__ . '/../layout/header.php';
 
-global $academicYears;
-$base         = defined('APP_BASE') ? APP_BASE : '';
-$years        = $academicYears ?? [];
-$termsByYear  = [];
+global $calendar;
+$base  = defined('APP_BASE') ? APP_BASE : '';
+$cal   = $calendar ?? ['current' => null, 'today' => date('Y-m-d'), 'groups' => ['now' => [], 'next' => [], 'past' => []], 'count' => 0, 'suggest' => '', 'cloneFrom' => null];
+$cur   = $cal['current'];
+$today = $cal['today'];
+$e     = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES);
+$PHASE = ['current' => 'Current', 'finished' => 'Finished', 'upcoming' => 'Upcoming', 'started' => 'Start date passed'];
 
-// Pre-load all terms grouped by year (avoids N+1 queries in view)
-if (!empty($years)) {
-    $yearIds = array_column($years, 'id');
-    $inList  = implode(',', array_fill(0, count($yearIds), '?'));
-    $terms   = DB::query(
-        "SELECT * FROM terms WHERE academic_year_id IN ({$inList}) ORDER BY academic_year_id, term_number",
-        $yearIds
-    );
-    foreach ($terms as $t) {
-        $termsByYear[$t['academic_year_id']][] = $t;
+// What the dialogs need, keyed by id
+$jsYears = [];
+$jsTerms = [];
+foreach ($cal['groups'] as $list) {
+    foreach ($list as $y) {
+        $first = $y['terms'] ? reset($y['terms']) : null;
+        $jsYears[$y['id']] = [
+            'id' => (int)$y['id'], 'name' => $y['year_name'], 'current' => (bool)$y['is_current'],
+            'holds' => $y['holds'], 'first' => $first['name'] ?? '', 'suggest' => $y['suggest'],
+        ];
+        foreach ($y['terms'] as $t) {
+            $jsTerms[$t['id']] = [
+                'id' => (int)$t['id'], 'year' => (int)$t['academic_year_id'], 'yearName' => $t['year_name'],
+                'n' => (int)$t['term_number'], 'name' => $t['name'],
+                'start' => $t['start_date'] ?? '', 'end' => $t['end_date'] ?? '', 'next' => $t['next_term_begins'] ?? '',
+                'days' => (int)$t['total_school_days'], 'current' => (bool)$t['is_active'], 'holds' => $t['holds'],
+            ];
+        }
     }
 }
+$json = fn($v) => json_encode($v, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
 
-$MONTH = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-function fmtDate(?string $d): string {
-    if (!$d) return '—';
-    [$y,$m,$dd] = explode('-', $d);
-    global $MONTH;
-    return "{$dd} {$MONTH[(int)$m-1]} {$y}";
-}
+$icon = function (string $name, int $size = 16): string {
+    $paths = [
+        'plus'   => 'M12 5v14M5 12h14',
+        'edit'   => 'M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z',
+        'arrow'  => 'M14 5l7 7m0 0l-7 7m7-7H3',
+        'cal'    => 'M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z',
+        'chev'   => 'M19 9l-7 7-7-7',
+        'warn'   => 'M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z',
+    ];
+    return '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="' . $size . '" height="' . $size . '" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="' . $paths[$name] . '"/></svg>';
+};
+
+/** One year card with its three term slots. */
+$renderYear = function (array $y) use ($e, $icon, $PHASE): void {
+    $id = (int)$y['id'];
+    $chip = $y['is_current'] ? '<span class="ay-chip is-year">Current year</span>' : '';
+    ?>
+    <section class="card ay-year<?= $y['is_current'] ? ' is-current' : '' ?>" id="year-<?= $id ?>" aria-labelledby="year-<?= $id ?>-name">
+      <header class="ay-year-head">
+        <div class="ay-year-name">
+          <h2 id="year-<?= $id ?>-name"><?= $e($y['year_name']) ?></h2>
+          <?= $chip ?>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm ay-year-edit" data-edit-year="<?= $id ?>" aria-label="Edit <?= $e($y['year_name']) ?>">
+          <?= $icon('edit', 15) ?><span>Edit year</span>
+        </button>
+      </header>
+      <ol class="ay-terms" aria-label="Terms in <?= $e($y['year_name']) ?>">
+        <?php for ($n = 1; $n <= 3; $n++): $t = $y['terms'][$n] ?? null; ?>
+        <li>
+          <?php if ($t):
+              $custom = strcasecmp(trim($t['name']), "Term {$n}") !== 0; ?>
+          <button type="button" class="ay-term is-<?= $t['phase'] ?>" data-edit-term="<?= (int)$t['id'] ?>">
+            <span class="ay-term-top">
+              <span class="ay-term-name"><?= $e($t['name']) ?><?php if ($custom): ?> <small>Term <?= $n ?></small><?php endif; ?></span>
+              <span class="ay-chip is-<?= $t['phase'] ?>"><?= $PHASE[$t['phase']] ?></span>
+            </span>
+            <?php if ($t['range'] !== ''): ?>
+              <span class="ay-term-dates"><?= $e($t['range']) ?></span>
+            <?php else: ?>
+              <span class="ay-term-dates is-missing">No dates yet</span>
+            <?php endif; ?>
+            <span class="ay-term-meta">
+              <?= (int)$t['total_school_days'] ?> school days<?php if (!empty($t['next_term_begins'])): ?> · Next term <?= $e(SchoolCalendar::date($t['next_term_begins'])) ?><?php endif; ?>
+            </span>
+            <span class="ay-term-edit"><?= $icon('edit', 13) ?>Edit</span>
+          </button>
+          <?php else: ?>
+          <button type="button" class="ay-add" data-add-term="<?= $id ?>" data-n="<?= $n ?>">
+            <?= $icon('plus', 18) ?><span>Add Term <?= $n ?></span>
+          </button>
+          <?php endif; ?>
+        </li>
+        <?php endfor; ?>
+      </ol>
+    </section>
+    <?php
+};
 ?>
 
-<div class="flex justify-between items-center mb-8 gap-4 flex-wrap">
-  <div style="flex:1; min-width:300px;">
-    <h1 class="m-0" style="font-size:var(--text-2xl); font-weight:800; letter-spacing:-0.03em; color:var(--clr-text);">Academic Years & Terms</h1>
-    <p class="text-muted m-0" style="font-size:var(--text-sm); max-width:600px;">
-      Configure the school calendar. Set the <strong>Active Term</strong> to enable score entry and report card generation across the system.
-    </p>
-  </div>
-  <div class="flex gap-2">
-    <a href="<?= $base ?>/admin/transition" class="btn btn-outline" style="background:#fff;">
-      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="18" height="18" class="mr-2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg>
-      Session Transition
-    </a>
-    <button class="btn btn-primary shadow-purple" onclick="openYearModal()" aria-haspopup="dialog">
-      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" width="18" height="18"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
-      New Academic Year
-    </button>
-  </div>
-</div>
-
-<?php if (empty($years)): ?>
-<!-- ── Empty State ──────────────────────────────────────────── -->
-<div class="card flex flex-col items-center justify-center" style="padding:6rem 2rem; text-align:center; border-style:dashed; background:var(--clr-surface-2);">
-  <div style="background:var(--clr-surface); padding:2rem; border-radius:var(--radius-full); box-shadow:var(--shadow-lg); margin-bottom:2rem;">
-    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" width="64" height="64" style="color:var(--clr-primary-300)"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-  </div>
-  <h2 style="font-weight:800; color:var(--clr-text); margin-bottom:0.5rem;">No Academic Years Setup</h2>
-  <p class="text-muted" style="max-width:320px; margin:0 auto 2rem;">You need at least one academic year (e.g. 2025/2026) to manage terms and scores.</p>
-  <button class="btn btn-primary btn-lg" onclick="openYearModal()">
-    Build First Academic Year
-  </button>
-</div>
-
-<?php else: ?>
-<!-- ── Year List ────────────────────────────────────────────── -->
-<div class="flex flex-col" style="gap:2rem;">
-  <?php foreach ($years as $year): ?>
-  <?php $yearTerms = $termsByYear[$year['id']] ?? []; ?>
-
-  <div class="card" style="padding:0; overflow:hidden;" data-year-id="<?= $year['id'] ?>">
-    <!-- Year Header -->
-    <div class="card-header flex justify-between items-center flex-wrap year-head" style="gap:1rem; padding:1.5rem 2rem; background:<?= $year['is_active'] ? 'var(--clr-primary-50)' : 'var(--clr-surface)' ?>; margin:0; border-bottom:1px solid var(--clr-border);">
-      <div class="flex items-center" style="gap:1.25rem;">
-        <div style="background:var(--clr-primary-600); color:#fff; width:52px; height:52px; display:flex; align-items:center; justify-content:center; border-radius:var(--radius-md); box-shadow:var(--shadow-purple);">
-           <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="24" height="24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-        </div>
-        <div>
-          <h3 class="m-0" style="font-size:1.25rem; font-weight:800; letter-spacing:-0.02em;"><?= htmlspecialchars($year['year_name']) ?></h3>
-          <div class="flex items-center gap-2 mt-0.5 flex-wrap">
-             <span class="text-muted" style="font-size:var(--text-xs); font-weight:600; text-transform:uppercase; letter-spacing:0.05em;"><?= count($yearTerms) ?> Term<?= count($yearTerms) != 1 ? 's' : '' ?></span>
-             <?php if ($year['is_active']): ?>
-               <span class="badge badge-purple" style="padding:0.25rem 0.6rem; font-size:10px;">ACTIVE SESSION</span>
-             <?php endif; ?>
-             <?php 
-               $activeTermInYear = null;
-               foreach ($yearTerms as $yt) { if (!empty($yt['is_active'])) { $activeTermInYear = $yt; break; } }
-             ?>
-             <?php if ($activeTermInYear): ?>
-               <span class="badge badge-success" style="padding:0.25rem 0.6rem; font-size:10px; font-weight:800;">● <?= htmlspecialchars($activeTermInYear['name']) ?> Active</span>
-             <?php endif; ?>
-          </div>
-        </div>
-      </div>
-      <div class="flex" style="gap:.75rem;">
-        <?php if (!$year['is_active']): ?>
-        <form method="POST" action="<?= $base ?>/admin/years" onsubmit="Loader.show()">
-          <?= CSRF::field() ?>
-          <input type="hidden" name="_action" value="year_activate">
-          <input type="hidden" name="year_id" value="<?= $year['id'] ?>">
-          <button type="submit" class="btn btn-outline btn-sm font-bold" style="background:#fff;">Set Active Year</button>
-        </form>
-        <?php endif; ?>
-        <button class="btn btn-outline btn-sm font-bold" style="background:#fff;" onclick="editYear(<?= $year['id'] ?>, '<?= htmlspecialchars($year['year_name'], ENT_QUOTES) ?>')">Edit</button>
-        <button class="btn btn-ghost btn-sm text-danger" onclick="confirmDeleteYear(<?= $year['id'] ?>, '<?= htmlspecialchars($year['year_name'], ENT_QUOTES) ?>')">
-          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="16" height="16"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-        </button>
-        <button class="btn btn-primary btn-sm font-bold" onclick="openTermModal(<?= $year['id'] ?>, '<?= htmlspecialchars($year['year_name'], ENT_QUOTES) ?>')">
-          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" width="14" height="14" class="mr-1"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg> Add Term
-        </button>
-      </div>
+<div class="ay-wrap">
+  <div class="ay-head">
+    <div>
+      <h1 class="ay-title">Academic Years &amp; Terms</h1>
+      <p class="ay-sub">Set up each year's terms and dates. The current term is where teachers enter scores and which report cards print.</p>
     </div>
+    <?php if ($cal['count'] > 0): ?>
+    <button type="button" class="btn btn-outline ay-new" data-new-year>
+      <?= $icon('plus') ?> New academic year
+    </button>
+    <?php endif; ?>
+  </div>
 
-    <!-- Terms table -->
-    <div class="card-body" style="padding:0;">
-      <?php if (empty($yearTerms)): ?>
-      <div class="flex flex-col items-center justify-center" style="padding:3rem 1rem; color:var(--clr-text-muted);">
-        <p class="m-0" style="font-size:var(--text-sm);">No terms added to this year yet.</p>
-      </div>
-      <?php else: ?>
-      <div class="table-wrapper">
-        <table class="table" style="margin-bottom:0;">
-          <thead>
-            <tr style="background:var(--clr-surface-2);">
-              <th style="padding-left:2rem; width:120px;">Term</th>
-              <th>Term Name</th>
-              <th>Period</th>
-              <th class="text-center">Days</th>
-              <th>Next Term</th>
-              <th style="width:130px;">Status</th>
-              <th style="width:160px;" class="text-right pr-8">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            <?php foreach ($yearTerms as $term): ?>
-            <tr class="<?= $term['is_active'] ? 'row-active' : '' ?>" style="<?= $term['is_active'] ? 'background:rgba(16, 185, 129, 0.04);' : '' ?>">
-              <td style="padding-left:2rem;">
-                <span style="font-weight:800; color:var(--clr-primary-700);">NO. 0<?= $term['term_number'] ?></span>
-              </td>
-              <td>
-                <span style="font-weight:700; color:var(--clr-text);"><?= htmlspecialchars($term['name']) ?></span>
-                <?php if ($term['is_active']): ?>
-                  <span class="text-xs font-semibold text-green-600 block" style="font-size:11px;">Current School Term</span>
-                <?php endif; ?>
-              </td>
-              <td class="text-muted" style="font-size:var(--text-sm);">
-                <?= fmtDate($term['start_date']) ?> — <?= fmtDate($term['end_date']) ?>
-              </td>
-              <td class="text-center"><span class="badge" style="background:var(--clr-surface-2); color:var(--clr-text); font-weight:700;"><?= $term['total_school_days'] ?></span></td>
-              <td class="text-muted" style="font-size:var(--text-sm);"><?= fmtDate($term['next_term_begins']) ?></td>
-              <td>
-                <?php if ($term['is_active']): ?>
-                  <span class="badge badge-success" style="padding:5px 12px; font-size:11px; font-weight:800; border-radius:9999px; letter-spacing:0.04em; display:inline-flex; align-items:center; gap:5px; box-shadow:0 2px 6px rgba(16,185,129,0.2);">
-                    <span style="width:6px; height:6px; border-radius:50%; background:#fff; display:inline-block;"></span>
-                    ACTIVE
-                  </span>
-                <?php else: ?>
-                  <span class="badge" style="background:var(--clr-surface-2); color:var(--clr-text-muted); padding:4px 10px; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; border-radius:9999px; border:1px solid var(--clr-border);">
-                    INACTIVE
-                  </span>
-                <?php endif; ?>
-              </td>
-              <td class="text-right pr-8">
-                <div class="flex justify-end items-center gap-1.5">
-                  <?php if (!$term['is_active']): ?>
-                  <form method="POST" action="<?= $base ?>/admin/years" onsubmit="Loader.show()" style="margin:0;">
-                    <?= CSRF::field() ?>
-                    <input type="hidden" name="_action" value="term_activate">
-                    <input type="hidden" name="term_id" value="<?= $term['id'] ?>">
-                    <button type="submit" class="btn btn-outline btn-xs font-bold text-primary" style="background:#fff; border-radius:6px; padding:3px 8px;" data-tooltip="Set this term as active">
-                      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" width="12" height="12" class="mr-0.5 inline"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
-                      Activate
-                    </button>
-                  </form>
-                  <?php endif; ?>
-                  <button class="btn btn-ghost btn-xs" onclick="editTerm(<?= htmlspecialchars(json_encode($term), ENT_QUOTES) ?>)" data-tooltip="Edit Term">
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="15" height="15"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
-                  </button>
-                  <button class="btn btn-ghost btn-xs text-danger" onclick="confirmDeleteTerm(<?= $term['id'] ?>, '<?= htmlspecialchars($term['name'], ENT_QUOTES) ?>')" data-tooltip="Delete Term">
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="15" height="15"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-                  </button>
-                </div>
-              </td>
-            </tr>
-            <?php endforeach; ?>
-          </tbody>
-        </table>
-      </div>
+  <?php if ($cal['count'] === 0): ?>
+  <!-- First run -->
+  <div class="card ay-empty">
+    <span class="ay-empty-icon"><?= $icon('cal', 40) ?></span>
+    <h2>No academic years yet</h2>
+    <p>Create the first year, like <?= $e($cal['suggest']) ?>, with its three terms. You can add the dates afterwards.</p>
+    <button type="button" class="btn btn-primary ay-empty-btn" data-new-year><?= $icon('plus') ?> Create academic year</button>
+  </div>
+
+  <?php else: ?>
+
+  <?php if ($cur):
+      $isLast = (int)$cur['term_number'] >= 3;
+      $range  = SchoolCalendar::range($cur['start_date'], $cur['end_date']);
+      $prog   = SchoolCalendar::progress($cur, $today);
+      $notYet = !empty($cur['start_date']) && $cur['start_date'] > $today;
+      $ended  = !empty($cur['end_date']) && $cur['end_date'] < $today;
+      $soon   = !empty($cur['end_date']) && !$ended && SchoolCalendar::daysBetween($today, $cur['end_date']) <= 14;
+      $when   = match (true) {
+          $notYet => 'Starts ' . SchoolCalendar::relative($cur['start_date'], $today),
+          $ended  => 'Ended ' . SchoolCalendar::relative($cur['end_date'], $today),
+          !empty($cur['end_date']) => 'Ends ' . SchoolCalendar::relative($cur['end_date'], $today),
+          default => '',
+      };
+  ?>
+  <section class="card ay-now" aria-labelledby="nowTitle">
+    <div class="ay-now-main">
+      <p class="ay-eyebrow"><span class="ay-live" aria-hidden="true"></span>Current term</p>
+      <h2 class="ay-now-title" id="nowTitle"><?= $e($cur['name']) ?> · <?= $e($cur['year_name']) ?></h2>
+      <p class="ay-now-meta">
+        <?php if ($range !== ''): ?>
+          <?= $e($range) ?><?php if ($when): ?> · <strong class="<?= $ended ? 'is-late' : '' ?>"><?= $e($when) ?></strong><?php endif; ?>
+        <?php else: ?>
+          No dates yet · <button type="button" class="ay-inline" data-edit-term="<?= (int)$cur['id'] ?>">Add dates</button>
+        <?php endif; ?>
+      </p>
+      <?php if ($prog !== null && !$notYet): ?>
+      <div class="ay-bar" role="progressbar" aria-label="How far into the term" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<?= $prog ?>"><span style="width:<?= $prog ?>%"></span></div>
       <?php endif; ?>
     </div>
-  </div>
-  <?php endforeach; ?>
+    <a class="btn <?= ($ended || $soon) ? 'btn-primary' : 'btn-outline' ?> ay-now-cta" href="<?= $base ?>/admin/transition?task=<?= $isLast ? 'year' : 'term' ?>">
+      <?= $isLast ? 'Start the new academic year' : 'Start the next term' ?> <?= $icon('arrow') ?>
+    </a>
+  </section>
+  <?php else: ?>
+  <section class="card ay-now is-none" role="status">
+    <span class="ay-now-warn"><?= $icon('warn', 22) ?></span>
+    <div class="ay-now-main">
+      <h2 class="ay-now-title">No current term</h2>
+      <p class="ay-now-meta">Teachers can't enter scores until a term is current. Open a term below and choose <strong>Make current</strong>.</p>
+    </div>
+  </section>
+  <?php endif; ?>
+
+  <?php foreach ($cal['groups']['now'] as $y) $renderYear($y); ?>
+  <?php foreach ($cal['groups']['next'] as $y) $renderYear($y); ?>
+
+  <?php if ($cal['groups']['past']): ?>
+  <details class="ay-past">
+    <summary><?= $icon('chev', 16) ?> Earlier years <span>(<?= count($cal['groups']['past']) ?>)</span></summary>
+    <div class="ay-past-body">
+      <?php foreach ($cal['groups']['past'] as $y) $renderYear($y); ?>
+    </div>
+  </details>
+  <?php endif; ?>
+
+  <?php endif; ?>
 </div>
-<?php endif; ?>
 
 <?php include __DIR__ . '/../layout/footer.php'; ?>
 
-<!-- ══════════════════════════════════════════════════════════
-     MODALS
-  ══════════════════════════════════════════════════════════ -->
+<!-- Dialogs sit outside the page content: .app-main keeps a transform from its
+     fade-in, which would pin position:fixed dialogs to it instead of the screen
+     (on phones the Save button ended up below the bottom edge). -->
 
-<!-- Academic Year Modal -->
-<div id="modal-year" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-year-title" style="display:none;">
+<!-- ══ Year dialog ══════════════════════════════════════════════ -->
+<div id="modal-year" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="year-title" style="display:none;">
   <div class="modal w-full max-w-md mx-4">
     <div class="modal-header">
-      <h3 class="modal-title" id="modal-year-title">Academic Year</h3>
-      <button class="modal-close" onclick="closeModal('modal-year')" aria-label="Close dialog">&times;</button>
+      <h3 class="modal-title" id="year-title">New academic year</h3>
+      <button type="button" class="modal-close" data-close aria-label="Close">&times;</button>
     </div>
-    <form method="POST" action="<?= $base ?>/admin/years" id="form-year" onsubmit="Loader.show()">
+    <form method="POST" action="<?= $base ?>/admin/years" id="form-year" novalidate>
       <?= CSRF::field() ?>
       <input type="hidden" name="_action" value="year_store">
-      <input type="hidden" name="year_id" id="year-id-field" value="">
+      <input type="hidden" name="year_id" id="year-id" value="">
+      <input type="hidden" name="return" value="">
       <div class="modal-body">
         <div class="form-group">
-          <label class="form-label" for="year-name-input">Academic Year Name <span class="required">*</span></label>
-          <input type="text" id="year-name-input" name="year_name" class="form-control"
-            placeholder="e.g. 2025/2026" required maxlength="20"
-            pattern="^\d{4}/\d{4}$" autocomplete="off">
-          <p class="form-text">Format: YYYY/YYYY (e.g. 2025/2026)</p>
+          <label class="form-label" for="year-name">Year</label>
+          <input type="text" id="year-name" name="year_name" class="form-control ay-input" maxlength="9"
+                 placeholder="<?= $e($cal['suggest']) ?>" autocomplete="off" inputmode="numeric" aria-describedby="year-name-help year-name-err">
+          <p class="ay-hint" id="year-name-help">Two years in a row, like <?= $e($cal['suggest']) ?>.</p>
+          <p class="ay-err" id="year-name-err" role="alert"></p>
         </div>
 
-        <?php if (!empty($years)): ?>
-        <div class="form-group" id="clone-classes-group" style="background:var(--clr-surface-2); border-radius:var(--radius-md); padding:1rem 1.25rem; margin-top:1rem;">
-          <label class="flex items-center gap-3" style="cursor:pointer; margin:0;">
-            <input type="checkbox" name="clone_classes" value="1" checked
-                   style="width:18px; height:18px; accent-color:var(--clr-primary); flex-shrink:0;">
-            <div>
-              <div style="font-weight:700; font-size:13px; color:var(--clr-text);">Clone classroom structure (Recommended)</div>
-              <div style="font-size:11px; color:var(--clr-text-muted); margin-top:2px;">
-                Automatically copy all classrooms (BASIC 1 to 9) and Form Masters from the active session into this new year.
-              </div>
-            </div>
+        <div id="year-new-only">
+          <label class="ay-check">
+            <input type="checkbox" name="add_terms" value="1" checked>
+            <span>Add Term 1, Term 2 and Term 3<small>You can add their dates afterwards.</small></span>
           </label>
+          <?php if (!empty($cal['cloneFrom']['classes'])): ?>
+          <label class="ay-check">
+            <input type="checkbox" name="clone_classes" value="1" checked>
+            <span>Copy the <?= SchoolCalendar::plural($cal['cloneFrom']['classes'], 'class', 'classes') ?> from <?= $e($cal['cloneFrom']['name']) ?><small>With their form teachers, so Promotions can place students straight into them.</small></span>
+          </label>
+          <?php endif; ?>
         </div>
-        <?php endif; ?>
+
+        <div class="ay-more" id="year-more" hidden>
+          <div class="ay-more-row" id="year-make-row">
+            <p><strong>Make this the current year</strong><span id="year-make-text"></span></p>
+            <button type="button" class="btn btn-outline btn-sm" id="year-make">Make current</button>
+          </div>
+          <div class="ay-more-row">
+            <p><strong>Delete this year</strong><span id="year-del-text"></span></p>
+            <button type="button" class="btn btn-outline btn-danger btn-sm" id="year-del">Delete</button>
+          </div>
+        </div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-ghost" onclick="closeModal('modal-year')">Cancel</button>
-        <button type="submit" class="btn btn-primary" id="year-submit-btn">Save Academic Year</button>
+        <button type="button" class="btn btn-ghost" data-cancel>Cancel</button>
+        <button type="submit" class="btn btn-primary" id="year-save">Create year</button>
       </div>
     </form>
   </div>
 </div>
 
-<!-- Term Modal -->
-<div id="modal-term" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-term-title" style="display:none;">
+<!-- ══ Term dialog ══════════════════════════════════════════════ -->
+<div id="modal-term" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="term-title" style="display:none;">
   <div class="modal w-full max-w-lg mx-4">
     <div class="modal-header">
-      <h3 class="modal-title" id="modal-term-title">Add Term</h3>
-      <button class="modal-close" onclick="closeModal('modal-term')" aria-label="Close dialog">&times;</button>
+      <h3 class="modal-title" id="term-title">Add term</h3>
+      <button type="button" class="modal-close" data-close aria-label="Close">&times;</button>
     </div>
-    <form method="POST" action="<?= $base ?>/admin/years" id="form-term" onsubmit="Loader.show()">
+    <form method="POST" action="<?= $base ?>/admin/years" id="form-term" novalidate>
       <?= CSRF::field() ?>
       <input type="hidden" name="_action" value="term_store">
-      <input type="hidden" name="term_id" id="term-id-field" value="">
-      <input type="hidden" name="academic_year_id" id="term-year-id" value="">
+      <input type="hidden" name="term_id" id="term-id" value="">
+      <input type="hidden" name="academic_year_id" id="term-year" value="">
+      <input type="hidden" name="term_number" id="term-n" value="">
+      <input type="hidden" name="return" value="">
       <div class="modal-body">
-        <div class="grid" style="grid-template-columns:1fr 1fr; gap:1.5rem;">
-          <div class="form-group">
-            <label class="form-label">Term Number <span class="required">*</span></label>
-            <select name="term_number" id="term-number" class="form-control" required>
-              <option value="1">Term 1</option>
-              <option value="2">Term 2</option>
-              <option value="3">Term 3</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label class="form-label">Total School Days <span class="required">*</span></label>
-            <input type="number" id="term-days" name="total_school_days" class="form-control" value="65" min="1" required>
-          </div>
-        </div>
+        <p class="ay-current-note" id="term-current-note" hidden><span class="ay-live" aria-hidden="true"></span>This is the current term.</p>
 
         <div class="form-group">
-          <label class="form-label">Term Display Name <span class="required">*</span></label>
-          <input type="text" id="term-name" name="name" class="form-control" placeholder="e.g. First Term" required>
+          <label class="form-label" for="term-name">Name on report cards</label>
+          <input type="text" id="term-name" name="name" class="form-control ay-input" maxlength="50" autocomplete="off" aria-describedby="term-name-err">
+          <p class="ay-err" id="term-name-err" role="alert"></p>
         </div>
 
-        <div class="grid" style="grid-template-columns:1fr 1fr; gap:1.5rem;">
+        <div class="ay-row">
           <div class="form-group">
-            <label class="form-label">Start Date</label>
-            <input type="date" id="term-start" name="start_date" class="form-control">
+            <label class="form-label" for="term-start">Starts</label>
+            <input type="date" id="term-start" name="start_date" class="form-control ay-input" aria-describedby="term-start-err">
+            <p class="ay-err" id="term-start-err" role="alert"></p>
           </div>
           <div class="form-group">
-            <label class="form-label">End Date</label>
-            <input type="date" id="term-end" name="end_date" class="form-control">
+            <label class="form-label" for="term-end">Ends</label>
+            <input type="date" id="term-end" name="end_date" class="form-control ay-input" aria-describedby="term-end-err">
+            <p class="ay-err" id="term-end-err" role="alert"></p>
           </div>
         </div>
 
-        <div class="form-group">
-          <label class="form-label">Next Term Resumes</label>
-          <input type="date" id="term-next" name="next_term_begins" class="form-control">
+        <div class="ay-row">
+          <div class="form-group">
+            <label class="form-label" for="term-days">School days</label>
+            <input type="number" id="term-days" name="total_school_days" class="form-control ay-input" min="1" max="366" inputmode="numeric" aria-describedby="term-days-help term-days-err">
+            <p class="ay-hint" id="term-days-help">Attendance is out of this number.</p>
+            <p class="ay-hint" id="term-days-suggest" hidden></p>
+            <p class="ay-err" id="term-days-err" role="alert"></p>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="term-next">Next term begins</label>
+            <input type="date" id="term-next" name="next_term_begins" class="form-control ay-input" aria-describedby="term-next-help term-next-err">
+            <p class="ay-hint" id="term-next-help">Printed on report cards.</p>
+            <p class="ay-err" id="term-next-err" role="alert"></p>
+          </div>
+        </div>
+
+        <div class="ay-more" id="term-more" hidden>
+          <div class="ay-more-row" id="term-make-row">
+            <p><strong>Make this the current term</strong><span>Score entry, report cards and the dashboard switch to it.</span></p>
+            <button type="button" class="btn btn-outline btn-sm" id="term-make">Make current</button>
+          </div>
+          <div class="ay-more-row">
+            <p><strong>Delete this term</strong><span id="term-del-text"></span></p>
+            <button type="button" class="btn btn-outline btn-danger btn-sm" id="term-del">Delete</button>
+          </div>
         </div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-ghost" onclick="closeModal('modal-term')">Cancel</button>
-        <button type="submit" class="btn btn-primary">Save Term Details</button>
+        <button type="button" class="btn btn-ghost" data-cancel>Cancel</button>
+        <button type="submit" class="btn btn-primary" id="term-save">Save term</button>
       </div>
     </form>
   </div>
 </div>
 
-<!-- Delete Form -->
-<form method="POST" action="<?= $base ?>/admin/years" id="form-delete" style="display:none">
+<!-- Make current / delete -->
+<form method="POST" action="<?= $base ?>/admin/years" id="form-act" hidden>
   <?= CSRF::field() ?>
-  <input type="hidden" name="_action" id="delete-action">
-  <input type="hidden" name="year_id" id="delete-year-id">
-  <input type="hidden" name="term_id" id="delete-term-id">
+  <input type="hidden" name="_action" value="">
+  <input type="hidden" name="year_id" value="">
+  <input type="hidden" name="term_id" value="">
+  <input type="hidden" name="return" value="">
 </form>
 
+<style>
+.ay-wrap { max-width: 1120px; }
+.ay-wrap [hidden], .modal [hidden] { display: none !important; }
+.ay-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1rem; margin-bottom: 1.5rem; }
+.ay-title { margin: 0; font-size: var(--text-2xl); font-weight: 800; letter-spacing: -0.03em; color: var(--clr-text); }
+.ay-sub { margin: .25rem 0 0; max-width: 62ch; font-size: var(--text-sm); color: var(--clr-text-muted); }
+.ay-new { min-height: 44px; background: var(--clr-surface); }
 
+/* Cards here are not clickable as a whole */
+.ay-now:hover, .ay-year:hover, .ay-empty:hover { box-shadow: var(--shadow-sm); }
+
+/* Current term */
+.ay-now { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem 1.5rem; padding: 1.25rem 1.5rem; margin-bottom: 1.5rem; border-left: 4px solid var(--clr-success); }
+.ay-now-main { flex: 1 1 320px; min-width: 0; }
+.ay-eyebrow { display: flex; align-items: center; gap: .5rem; margin: 0 0 .2rem; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #047857; }
+.ay-live { display: inline-block; width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: var(--clr-success); box-shadow: 0 0 0 3px rgba(16, 185, 129, .2); }
+.ay-now-title { margin: 0; font-size: 1.25rem; font-weight: 800; letter-spacing: -.01em; color: var(--clr-text); }
+.ay-now-meta { margin: .2rem 0 0; font-size: var(--text-sm); color: var(--clr-text-muted); }
+.ay-now-meta strong { color: var(--clr-text); }
+.ay-now-meta strong.is-late { color: #b45309; }
+.ay-bar { height: 6px; max-width: 420px; margin-top: .75rem; border-radius: 99px; background: #eef2f7; overflow: hidden; }
+.ay-bar span { display: block; height: 100%; border-radius: inherit; background: var(--clr-success); }
+.ay-now-cta { min-height: 44px; }
+.ay-now.is-none { border-left-color: var(--clr-warning); background: var(--clr-warning-bg); align-items: flex-start; flex-wrap: nowrap; }
+.ay-now-warn { color: var(--clr-warning); flex-shrink: 0; margin-top: 2px; }
+.ay-inline { padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: var(--clr-primary); cursor: pointer; text-decoration: underline; }
+
+/* Years */
+.ay-year { padding: 0; margin-bottom: 1.25rem; overflow: hidden; }
+.ay-year-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .85rem 1rem .85rem 1.25rem; border-bottom: 1px solid var(--clr-border); }
+.ay-year.is-current .ay-year-head { background: var(--clr-primary-50); }
+.ay-year-name { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .75rem; min-width: 0; }
+.ay-year-name h2 { margin: 0; font-size: 1.125rem; font-weight: 800; letter-spacing: -.01em; color: var(--clr-text); font-variant-numeric: tabular-nums; }
+.ay-year-edit { min-height: 40px; flex-shrink: 0; }
+.ay-terms { list-style: none; margin: 0; padding: 1rem 1.25rem 1.25rem; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
+.ay-terms > li { min-width: 0; }
+
+.ay-term { width: 100%; height: 100%; min-height: 118px; display: flex; flex-direction: column; align-items: stretch; gap: .3rem; padding: .85rem 1rem; text-align: left; border: 1px solid var(--clr-border); border-radius: var(--radius-md); background: var(--clr-surface); font: inherit; color: inherit; cursor: pointer; transition: border-color var(--dur-fast), box-shadow var(--dur-fast); }
+.ay-term:hover { border-color: var(--clr-primary-300); box-shadow: var(--shadow-sm); }
+.ay-term:focus-visible, .ay-add:focus-visible, .ay-inline:focus-visible, .ay-past summary:focus-visible { outline: 3px solid var(--clr-primary-300); outline-offset: 2px; }
+.ay-term.is-current { border-color: #6ee7b7; background: #f3fdf9; box-shadow: inset 3px 0 0 var(--clr-success); }
+.ay-term.is-finished .ay-term-name, .ay-term.is-finished .ay-term-dates { color: var(--clr-text-muted); }
+.ay-term-top { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; }
+.ay-term-name { font-size: 15px; font-weight: 700; color: var(--clr-text); line-height: 1.3; overflow-wrap: anywhere; }
+.ay-term-name small { display: block; font-size: 12px; font-weight: 500; color: var(--clr-text-muted); }
+.ay-term-dates { font-size: var(--text-sm); font-weight: 600; color: var(--clr-text); font-variant-numeric: tabular-nums; }
+.ay-term-dates.is-missing { font-weight: 500; color: #b45309; }
+.ay-term-meta { font-size: 12px; color: var(--clr-text-muted); line-height: 1.45; }
+.ay-term-edit { display: inline-flex; align-items: center; gap: .3rem; margin-top: auto; padding-top: .35rem; font-size: 12px; font-weight: 700; color: var(--clr-primary); }
+
+.ay-add { width: 100%; height: 100%; min-height: 118px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .35rem; padding: .75rem; border: 1.5px dashed #cbd5e1; border-radius: var(--radius-md); background: transparent; font: inherit; font-size: var(--text-sm); font-weight: 600; color: var(--clr-text-muted); cursor: pointer; transition: border-color var(--dur-fast), color var(--dur-fast), background var(--dur-fast); }
+.ay-add:hover { border-color: var(--clr-primary-300); color: var(--clr-primary); background: var(--clr-primary-50); }
+
+.ay-chip { display: inline-flex; align-items: center; gap: .35rem; padding: 2px 9px; border-radius: 99px; font-size: 11px; font-weight: 700; line-height: 1.6; white-space: nowrap; background: #f1f5f9; color: #475569; }
+.ay-chip.is-current { background: var(--clr-success-bg); color: #047857; }
+.ay-chip.is-current::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--clr-success); }
+.ay-chip.is-upcoming { background: var(--clr-info-bg); color: #1d4ed8; }
+.ay-chip.is-started { background: var(--clr-warning-bg); color: #b45309; }
+.ay-chip.is-year { background: var(--clr-primary-100); color: var(--clr-primary-700); }
+
+/* Earlier years */
+.ay-past { margin-top: .5rem; }
+.ay-past summary { display: inline-flex; align-items: center; gap: .5rem; min-height: 44px; padding: 0 .75rem; margin-left: -.75rem; border-radius: var(--radius-md); font-size: var(--text-sm); font-weight: 700; color: var(--clr-text-muted); cursor: pointer; list-style: none; }
+.ay-past summary::-webkit-details-marker { display: none; }
+.ay-past summary:hover { color: var(--clr-text); background: var(--clr-surface-2); }
+.ay-past summary span { font-weight: 500; }
+.ay-past summary svg { transform: rotate(-90deg); transition: transform var(--dur-fast); }
+.ay-past[open] summary svg { transform: none; }
+.ay-past-body { margin-top: .75rem; }
+
+/* First run */
+.ay-empty { padding: 3.5rem 1.5rem; text-align: center; border-style: dashed; }
+.ay-empty-icon { display: inline-flex; padding: 1.1rem; margin-bottom: 1rem; border-radius: 50%; background: var(--clr-primary-50); color: var(--clr-primary); }
+.ay-empty h2 { margin: 0 0 .4rem; font-size: 1.25rem; font-weight: 800; color: var(--clr-text); }
+.ay-empty p { max-width: 42ch; margin: 0 auto 1.5rem; font-size: var(--text-sm); color: var(--clr-text-muted); }
+.ay-empty-btn { min-height: 44px; }
+
+/* Dialogs */
+.ay-input { min-height: 44px; }
+.ay-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; }
+.ay-hint { margin: .35rem 0 0; font-size: 12px; color: var(--clr-text-muted); line-height: 1.45; }
+.ay-hint button { padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: var(--clr-primary); cursor: pointer; text-decoration: underline; }
+.ay-err { margin: .35rem 0 0; font-size: 12px; font-weight: 600; color: #b91c1c; }
+.ay-err:empty { display: none; }
+.ay-input[aria-invalid="true"] { border-color: var(--clr-danger); box-shadow: 0 0 0 3px rgba(239, 68, 68, .12); }
+.ay-check { display: flex; align-items: flex-start; gap: .7rem; padding: .7rem .8rem; margin-top: .5rem; border-radius: var(--radius-md); background: var(--clr-surface-2); cursor: pointer; }
+.ay-check input { width: 18px; height: 18px; margin: 2px 0 0; flex-shrink: 0; accent-color: var(--clr-primary); cursor: pointer; }
+.ay-check span { font-size: var(--text-sm); font-weight: 600; color: var(--clr-text); line-height: 1.35; }
+.ay-check small { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; color: var(--clr-text-muted); }
+.ay-current-note { display: flex; align-items: center; gap: .55rem; margin: 0 0 1rem; padding: .6rem .8rem; border-radius: var(--radius-md); background: var(--clr-success-bg); font-size: 13px; font-weight: 600; color: #047857; }
+.ay-more { display: flex; flex-direction: column; gap: .9rem; margin-top: .5rem; padding-top: 1rem; border-top: 1px solid var(--clr-border); }
+.ay-more-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.ay-more-row p { margin: 0; min-width: 0; }
+.ay-more-row strong { display: block; font-size: var(--text-sm); color: var(--clr-text); }
+.ay-more-row span { display: block; font-size: 12px; color: var(--clr-text-muted); line-height: 1.45; }
+.ay-more-row .btn { flex-shrink: 0; min-height: 40px; }
+.ay-more-row .btn:disabled { opacity: .5; cursor: not-allowed; }
+#modal-year .modal-footer .btn, #modal-term .modal-footer .btn { min-height: 44px; }
+
+@media (max-width: 768px) {
+    .ay-now { padding: 1rem 1.1rem; }
+    .ay-now-cta { width: 100%; justify-content: center; }
+    .ay-new { width: 100%; justify-content: center; }
+}
+@media (max-width: 640px) {
+    .ay-terms { grid-template-columns: 1fr; padding: .75rem; gap: .6rem; }
+    .ay-year-head { padding: .7rem .75rem .7rem 1rem; }
+    .ay-year-edit span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .ay-year-edit { min-width: 44px; min-height: 44px; justify-content: center; padding: 0; }
+    .ay-term { min-height: 0; }
+    .ay-add { min-height: 56px; flex-direction: row; }
+}
+@media (max-width: 480px) {
+    .ay-row { grid-template-columns: 1fr; }
+    .ay-more-row { flex-direction: column; align-items: stretch; gap: .5rem; }
+    .ay-more-row .btn { justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .ay-term, .ay-add, .ay-past summary svg { transition: none; }
+}
+</style>
 
 <script>
-function openYearModal() {
-  document.getElementById('form-year').reset();
-  document.getElementById('year-id-field').value = '';
-  document.getElementById('modal-year-title').textContent = 'New Academic Year';
-  document.getElementById('year-submit-btn').textContent = 'Save Academic Year';
-  const cloneGrp = document.getElementById('clone-classes-group');
-  if (cloneGrp) cloneGrp.style.display = 'block';
-  openModal('modal-year');
-}
+// Runs once app.js (loaded by the footer) has defined openModal, confirmAction and Loader
+document.addEventListener('DOMContentLoaded', () => {
+  const YEARS = <?= $json((object)$jsYears) ?>;
+  const TERMS = <?= $json((object)$jsTerms) ?>;
+  const BASE  = <?= $json($base) ?>;
+  const CUR   = <?= $json($cur ? ['id' => (int)$cur['id'], 'year' => (int)$cur['academic_year_id'], 'n' => (int)$cur['term_number']] : null) ?>;
+  const params = new URLSearchParams(location.search);
+  const RETURN = ['term', 'year'].includes(params.get('return')) ? params.get('return') : '';
+  const $ = id => document.getElementById(id);
+  let ret = '';   // set only for the dialog opened from Session Transition
 
-function editYear(id, name) {
-  document.getElementById('year-id-field').value = id;
-  document.getElementById('year-name-input').value = name;
-  document.getElementById('modal-year-title').textContent = 'Edit Academic Year';
-  document.getElementById('year-submit-btn').textContent = 'Update Year';
-  const cloneGrp = document.getElementById('clone-classes-group');
-  if (cloneGrp) cloneGrp.style.display = 'none';
-  openModal('modal-year');
-}
+  const fmt = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-function openTermModal(yearId, yearName) {
-  document.getElementById('form-term').reset();
-  document.getElementById('term-id-field').value = '';
-  document.getElementById('term-year-id').value = yearId;
-  document.getElementById('modal-term-title').textContent = 'New Term — ' + yearName;
-  openModal('modal-term');
-}
+  function weekdays(a, b) {
+    if (!a || !b || b < a) return 0;
+    let n = 0;
+    for (let d = new Date(a + 'T00:00:00'), end = new Date(b + 'T00:00:00'); d <= end; d.setDate(d.getDate() + 1)) {
+      const w = d.getDay(); if (w > 0 && w < 6) n++;
+    }
+    return n;
+  }
 
-function editTerm(t) {
-  const f = document.getElementById('form-term');
-  f.reset();
-  document.getElementById('term-id-field').value = t.id;
-  document.getElementById('term-year-id').value = t.academic_year_id;
-  document.getElementById('term-number').value = t.term_number;
-  document.getElementById('term-name').value = t.name;
-  document.getElementById('term-days').value = t.total_school_days;
-  document.getElementById('term-start').value = t.start_date || '';
-  document.getElementById('term-end').value = t.end_date || '';
-  document.getElementById('term-next').value = t.next_term_begins || '';
-  document.getElementById('modal-term-title').textContent = 'Edit ' + t.name;
-  openModal('modal-term');
-}
+  // ── Field errors (shown under the field, read out by screen readers) ──
+  function setErr(input, msg) {
+    const box = $(input.id + '-err');
+    input.setAttribute('aria-invalid', msg ? 'true' : 'false');
+    if (box) box.textContent = msg || '';
+    return !msg;
+  }
+  function clearErrs(form) { form.querySelectorAll('.ay-input').forEach(i => setErr(i, '')); }
 
-function confirmDeleteYear(id, name) {
-  confirmAction(`Are you sure you want to delete the academic year "${name}"?\n\nThis will permanently remove all associated terms and scores.`, () => {
-    document.getElementById('delete-action').value = 'year_delete';
-    document.getElementById('delete-year-id').value = id;
-    document.getElementById('form-delete').submit();
+  function open(id, r) {
+    ret = r || '';
+    document.querySelectorAll('#modal-year [name=return], #modal-term [name=return]').forEach(i => i.value = ret);
+    openModal(id);
+  }
+  function cancel(id) {
+    if (ret) { location.href = BASE + '/admin/transition?task=' + ret; return; }
+    closeModal(id);
+  }
+  document.querySelectorAll('[data-cancel], [data-close]').forEach(b => b.addEventListener('click', () => cancel(b.closest('.modal-backdrop').id)));
+
+  // ── Years ──────────────────────────────────────────────────────
+  const yForm = $('form-year'), yName = $('year-name');
+
+  function newYear(name, r) {
+    yForm.reset(); clearErrs(yForm);
+    $('year-id').value = '';
+    yName.value = name || <?= $json($cal['suggest']) ?>;
+    $('year-title').textContent = 'New academic year';
+    $('year-save').textContent = 'Create year';
+    $('year-new-only').hidden = false;
+    $('year-more').hidden = true;
+    open('modal-year', r);
+  }
+
+  function editYear(id) {
+    const y = YEARS[id]; if (!y) return;
+    yForm.reset(); clearErrs(yForm);
+    $('year-id').value = y.id;
+    yName.value = y.name;
+    $('year-title').textContent = 'Edit ' + y.name;
+    $('year-save').textContent = 'Save';
+    $('year-new-only').hidden = true;
+    $('year-more').hidden = false;
+
+    $('year-make-row').hidden = y.current;
+    const make = $('year-make');
+    make.disabled = !y.first;
+    $('year-make-text').textContent = y.first
+      ? 'Everyone moves to its first term, ' + y.first + '.'
+      : 'Add a term to this year first.';
+    make.onclick = () => confirmAction({
+      title: 'Make ' + y.name + ' current?',
+      message: 'Score entry, report cards and the dashboard switch to <b>' + esc(y.first + ' · ' + y.name) + '</b> for everyone. Nothing is copied or deleted.'
+        + (CUR ? '<br><br>Closing the year? Use <a href="' + BASE + '/admin/transition?task=year" style="color:var(--clr-primary);font-weight:700;text-decoration:underline">Start the new academic year</a> instead. It carries classes, teachers and students across.' : ''),
+      type: 'warning', confirmText: 'Make current'
+    }, () => act('year_activate', { year_id: y.id }));
+
+    const del = $('year-del');
+    const why = y.current ? "It's the current year." : (y.holds ? 'It has ' + y.holds + '.' : '');
+    del.disabled = !!why;
+    $('year-del-text').textContent = why ? "Can't delete: " + why.charAt(0).toLowerCase() + why.slice(1) : 'Its empty terms are deleted with it.';
+    del.onclick = () => confirmAction({
+      title: 'Delete ' + y.name + '?',
+      message: 'The year and its empty terms are removed. This can\'t be undone.',
+      type: 'danger', confirmText: 'Delete year'
+    }, () => act('year_delete', { year_id: y.id }));
+
+    open('modal-year', '');
+  }
+
+  function checkYear() {
+    const v = yName.value.trim(), m = v.match(/^(\d{4})\/(\d{4})$/);
+    if (!v) return setErr(yName, 'Enter the year.');
+    if (!m) return setErr(yName, 'Write it as two years with a slash, like ' + <?= $json($cal['suggest']) ?> + '.');
+    if (+m[2] !== +m[1] + 1) return setErr(yName, 'The second year should be ' + (+m[1] + 1) + '.');
+    return setErr(yName, '');
+  }
+  // Phone number pads have no slash: "2027" becomes "2027/2028", "20272028" becomes "2027/2028"
+  function tidyYear() {
+    const d = yName.value.replace(/\D/g, '');
+    if (d.length === 4) yName.value = d + '/' + (+d + 1);
+    else if (d.length === 8) yName.value = d.slice(0, 4) + '/' + d.slice(4);
+  }
+  yName.addEventListener('blur', () => { tidyYear(); if (yName.value) checkYear(); });
+  yName.addEventListener('input', () => { if (yName.getAttribute('aria-invalid') === 'true') checkYear(); });
+  yForm.addEventListener('submit', ev => {
+    tidyYear();
+    if (!checkYear()) { ev.preventDefault(); yName.focus(); return; }
+    $('year-save').disabled = true; Loader.show();
   });
-}
 
-function confirmDeleteTerm(id, name) {
-  confirmAction(`Delete "${name}"?\n\nThis will remove all scores recorded for this term.`, () => {
-    document.getElementById('delete-action').value = 'term_delete';
-    document.getElementById('delete-term-id').value = id;
-    document.getElementById('form-delete').submit();
+  // ── Terms ──────────────────────────────────────────────────────
+  const tForm = $('form-term');
+  const f = { name: $('term-name'), start: $('term-start'), end: $('term-end'), days: $('term-days'), next: $('term-next') };
+
+  function fillTerm(t) {
+    tForm.reset(); clearErrs(tForm);
+    $('term-id').value = t.id || '';
+    $('term-year').value = t.year;
+    $('term-n').value = t.n;
+    f.name.value = t.name; f.start.value = t.start || ''; f.end.value = t.end || '';
+    f.days.value = t.days || 60; f.next.value = t.next || '';
+    suggestDays();
+  }
+
+  function addTerm(yearId, n, r) {
+    const y = YEARS[yearId]; if (!y) return;
+    const s = (y.suggest && y.suggest[n]) || {};
+    fillTerm({ year: yearId, n, name: 'Term ' + n, start: s.start || '', days: s.days || 60 });
+    $('term-title').textContent = 'Add Term ' + n + ' · ' + y.name;
+    $('term-save').textContent = 'Add term';
+    $('term-more').hidden = true;
+    $('term-current-note').hidden = true;
+    open('modal-term', r);
+  }
+
+  function editTerm(id, r) {
+    const t = TERMS[id]; if (!t) return;
+    fillTerm(t);
+    const label = t.name + ' · ' + t.yearName;
+    $('term-title').textContent = 'Edit ' + label;
+    $('term-save').textContent = 'Save term';
+    $('term-current-note').hidden = !t.current;
+    $('term-more').hidden = false;
+    $('term-make-row').hidden = t.current;
+
+    // Moving on to the very next term? The guided step also copies subject teachers.
+    const isNext = CUR && t.year === CUR.year && t.n === CUR.n + 1;
+    $('term-make').onclick = () => confirmAction({
+      title: 'Make ' + label + ' current?',
+      message: 'Score entry, report cards and the dashboard switch to it for everyone. Nothing is copied or deleted.'
+        + (isNext ? '<br><br>Moving on to the next term? Use <a href="' + BASE + '/admin/transition?task=term" style="color:var(--clr-primary);font-weight:700;text-decoration:underline">Start the next term</a> instead. It copies the subject teachers too.' : ''),
+      type: 'warning', confirmText: 'Make current'
+    }, () => act('term_activate', { term_id: t.id }));
+
+    const del = $('term-del');
+    const why = t.current ? "It's the current term." : (t.holds ? 'It has ' + t.holds + '.' : '');
+    del.disabled = !!why;
+    $('term-del-text').textContent = why ? "Can't delete: " + why.charAt(0).toLowerCase() + why.slice(1) : 'Nothing has been recorded in it yet.';
+    del.onclick = () => confirmAction({
+      title: 'Delete ' + label + '?',
+      message: 'Nothing has been recorded in this term, so nothing else is lost.',
+      type: 'danger', confirmText: 'Delete term'
+    }, () => act('term_delete', { term_id: t.id }));
+
+    open('modal-term', r);
+  }
+
+  function suggestDays() {
+    const box = $('term-days-suggest'), n = weekdays(f.start.value, f.end.value);
+    if (!n || +f.days.value === n) { box.hidden = true; return; }
+    box.innerHTML = 'Mon–Fri between these dates: ' + n + '. <button type="button">Use ' + n + '</button>';
+    box.querySelector('button').onclick = () => { f.days.value = n; box.hidden = true; checkTerm(); };
+    box.hidden = false;
+  }
+
+  function checkTerm(show = true) {
+    const errs = [];
+    const put = (input, msg) => { if (show || input.getAttribute('aria-invalid') === 'true') setErr(input, msg); if (msg) errs.push(input); };
+    put(f.name, f.name.value.trim() ? '' : 'Give the term a name, like Term 1.');
+    put(f.end, f.start.value && f.end.value && f.end.value <= f.start.value ? 'Must be after the start date (' + fmt(f.start.value) + ').' : '');
+    const d = +f.days.value;
+    put(f.days, !f.days.value ? 'Enter the number of school days.' : (d < 1 || d > 366 || !Number.isInteger(d) ? 'Use a whole number from 1 to 366.' : ''));
+    put(f.next, f.next.value && f.end.value && f.next.value <= f.end.value ? 'Must be after this term ends (' + fmt(f.end.value) + ').' : '');
+    put(f.start, '');
+    return errs;
+  }
+  Object.values(f).forEach(i => i.addEventListener('change', () => { checkTerm(false); suggestDays(); }));
+  f.name.addEventListener('input', () => checkTerm(false));
+  tForm.addEventListener('submit', ev => {
+    const errs = checkTerm(true);
+    if (errs.length) { ev.preventDefault(); errs[0].focus(); return; }
+    $('term-save').disabled = true; Loader.show();
   });
-}
 
-// Auto-format year
-document.getElementById('year-name-input')?.addEventListener('blur', function() {
-  if (/^\d{4}$/.test(this.value)) this.value = this.value + '/' + (parseInt(this.value)+1);
+  // ── Make current / delete ──────────────────────────────────────
+  function act(action, ids) {
+    const form = $('form-act');
+    form.elements._action.value = action;
+    form.elements.year_id.value = ids.year_id || '';
+    form.elements.term_id.value = ids.term_id || '';
+    form.elements.return.value = '';
+    Loader.show();
+    form.submit();
+  }
+
+  // ── Wiring ─────────────────────────────────────────────────────
+  document.addEventListener('click', ev => {
+    const b = ev.target.closest('[data-edit-term], [data-add-term], [data-edit-year], [data-new-year]');
+    if (!b) return;
+    if (b.dataset.editTerm) editTerm(+b.dataset.editTerm);
+    else if (b.dataset.addTerm) addTerm(+b.dataset.addTerm, +b.dataset.n);
+    else if (b.dataset.editYear) editYear(+b.dataset.editYear);
+    else newYear();
+  });
+
+  // Back from the browser's cache: buttons work again
+  window.addEventListener('pageshow', ev => { if (ev.persisted) { Loader.hide(); $('year-save').disabled = false; $('term-save').disabled = false; } });
+
+  // Opened from Session Transition (or a link): go straight to the right dialog
+  if (params.get('add_term')) addTerm(+params.get('add_term'), +params.get('n') || 1, RETURN);
+  else if (params.get('edit_term')) editTerm(+params.get('edit_term'), RETURN);
+  else if (params.get('add_year')) newYear(params.get('add_year'), RETURN);
 });
 </script>

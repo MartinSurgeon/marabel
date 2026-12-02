@@ -12,7 +12,7 @@
 class Activity {
 
     /** Background requests that are not a person doing something. */
-    private const IGNORE = ['/telegram/webhook', '/admin/notifications/read', '/admin/notifications/read-all', '/admin/transition/terms'];
+    private const IGNORE = ['/telegram/webhook', '/admin/notifications/read', '/admin/notifications/read-all'];
 
     private const LOGIN_PAGES = ['/login', '/otp'];
 
@@ -25,7 +25,7 @@ class Activity {
         '/teacher/export-scores' => 'Export scores', '/teacher/reports' => 'Report cards',
         '/admin/remarks' => 'Headteacher remarks', '/admin/students' => 'Students', '/admin/import' => 'Import students',
         '/admin/teachers' => 'Teachers', '/admin/classes' => 'Classes', '/admin/subjects' => 'Subjects',
-        '/admin/years' => 'Years & terms', '/admin/terms' => 'Years & terms', '/admin/transition' => 'New academic year',
+        '/admin/years' => 'Years & terms', '/admin/terms' => 'Years & terms', '/admin/transition' => 'Session transition',
         '/admin/publish' => 'Publish results', '/admin/settings' => 'School settings', '/admin/sms' => 'SMS',
         '/admin/promotions' => 'Promotions', '/admin/assessments' => 'Speed tests & mocks setup',
         '/admin/telegram' => 'Telegram alerts', '/admin/export' => 'Export', '/admin/system-check' => 'System Check',
@@ -43,7 +43,7 @@ class Activity {
     private const ACTIONS = [
         'alerts' => 'changed alert choices', 'link_code' => 'made a phone link code', 'summary_now' => 'sent the morning summary',
         'reconnect' => 'reconnected the bot', 'promote_auto' => 'promoted automatically', 'check_delivery' => 'checked SMS delivery',
-        'year_transition' => 'started the new year', 'branding' => 'changed school details',
+        'year_transition' => 'started the new year', 'term_transition' => 'started the next term', 'branding' => 'changed school details',
     ];
 
     /** What a save means on pages whose autosave sends no field name. */

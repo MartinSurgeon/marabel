@@ -29,7 +29,6 @@ $routes = [
     '/admin/years'              => ['admin/academic_years',['admin'], 'Admin\\AcademicController'],
     '/admin/terms'              => ['admin/academic_years',['admin'], 'Admin\\AcademicController'],
     '/admin/transition'         => ['admin/transition',    ['admin'], 'Admin\\TransitionController'],
-    '/admin/transition/terms'   => [null,                  ['admin'], 'Admin\\TransitionController'],
     '/admin/classes'            => ['admin/classes',       ['admin'], 'Admin\\ClassController'],
     '/admin/subjects'           => ['admin/subjects',      ['admin'], 'Admin\\SubjectController'],
     '/admin/teachers'           => ['admin/teachers',      ['admin'], 'Admin\\TeacherController'],
