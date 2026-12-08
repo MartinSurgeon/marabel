@@ -538,7 +538,7 @@ if (!function_exists('ordinal')) {
           </tr>
           <tr>
             <td class="label">Date:</td>
-            <td class="value"><?= date('d/m/Y') ?></td>
+            <td class="value"><?= !empty($term['end_date']) ? strtoupper(date('jS M, Y', strtotime($term['end_date']))) : '—' ?></td>
           </tr>
         </table>
       </div>
