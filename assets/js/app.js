@@ -152,9 +152,29 @@ window.Sidebar = {
 
 // ── Modal System ─────────────────────────────────────────────────
 // Handles both .modal-overlay and .modal-backdrop classes uniformly.
+// Open dialogs stack (a confirm can open over a form): Escape and Tab act on
+// the top one, and closing a dialog puts focus back on what opened it.
+const openModals = [];
+function topModal() {
+  for (let i = openModals.length - 1; i >= 0; i--) {
+    const m = openModals[i];
+    if (m.classList.contains('open') && m.style.display !== 'none') return m;
+    openModals.splice(i, 1);   // hidden some other way
+  }
+  return null;
+}
+
 function openModal(id) {
   const overlay = document.getElementById(id);
   if (!overlay) return;
+
+  if (!overlay.classList.contains('open')) {
+    const from = document.activeElement;
+    overlay._returnFocus = from && from !== document.body ? from : null;
+  }
+  const at = openModals.indexOf(overlay);
+  if (at !== -1) openModals.splice(at, 1);
+  openModals.push(overlay);
 
   overlay.style.display = 'flex';
   document.body.style.overflow = 'hidden';
@@ -167,28 +187,46 @@ function openModal(id) {
   // straight to the first field. On touch screens focus the dialog itself:
   // focusing a field pops up the keyboard over half the form before the
   // person has even seen it.
-  const firstInput = overlay.querySelector('input:not([type="hidden"]), select, textarea, button:not(.modal-close)');
+  // (The first field that can be seen: a dialog with tabs hides the others.)
   const box = overlay.querySelector('.modal') || overlay;
-  if (window.matchMedia('(pointer: fine)').matches && firstInput) {
-    setTimeout(() => firstInput.focus(), 150);
-  } else {
-    if (!box.hasAttribute('tabindex')) box.setAttribute('tabindex', '-1');
-    setTimeout(() => box.focus({ preventScroll: true }), 150);
-  }
+  setTimeout(() => {
+    if (!overlay.classList.contains('open')) return;
+    const firstInput = [...overlay.querySelectorAll('input:not([type="hidden"]), select, textarea, button:not(.modal-close)')]
+      .find(el => !el.disabled && el.getClientRects().length);
+    if (window.matchMedia('(pointer: fine)').matches && firstInput) {
+      firstInput.focus();
+    } else {
+      if (!box.hasAttribute('tabindex')) box.setAttribute('tabindex', '-1');
+      box.focus({ preventScroll: true });
+    }
+  }, 150);
 }
 
 function closeModal(idOrEl) {
   const overlay = typeof idOrEl === 'string' ? document.getElementById(idOrEl) : idOrEl;
   if (!overlay) return;
 
+  const wasOpen = overlay.classList.contains('open');
   overlay.classList.remove('open');
+  const at = openModals.indexOf(overlay);
+  if (at !== -1) openModals.splice(at, 1);
+
+  // Keyboard users carry on from the button that opened the dialog
+  const back = overlay._returnFocus;
+  overlay._returnFocus = null;
+  if (wasOpen && back && back.isConnected && typeof back.focus === 'function') {
+    try { back.focus({ preventScroll: true }); } catch (_) { /* element can't take focus */ }
+  }
+
+  // The page scrolls again only when no other dialog is still open
+  const unlock = () => { if (!topModal()) document.body.style.overflow = ''; };
 
   // Wait for the opacity transition to finish before hiding
   overlay.addEventListener('transitionend', function handler(e) {
     // Only act on our opacity transition (not inner child transitions)
     if (e.target !== overlay) return;
     overlay.style.display = 'none';
-    document.body.style.overflow = '';
+    unlock();
     overlay.removeEventListener('transitionend', handler);
   });
 
@@ -196,7 +234,7 @@ function closeModal(idOrEl) {
   setTimeout(() => {
     if (!overlay.classList.contains('open')) {
       overlay.style.display = 'none';
-      document.body.style.overflow = '';
+      unlock();
     }
   }, 400);
 }
@@ -208,11 +246,25 @@ document.addEventListener('click', e => {
   }
 });
 
-// Close on Escape key
+// Escape closes the top dialog only (a confirm, not the form under it).
+// Tab stays inside the top dialog instead of wandering into the page behind.
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
-    document.querySelectorAll('.modal-overlay.open, .modal-backdrop.open').forEach(m => closeModal(m));
+    const top = topModal();
+    if (top) closeModal(top);
+    else document.querySelectorAll('.modal-overlay.open, .modal-backdrop.open').forEach(m => closeModal(m));
+    return;
   }
+  if (e.key !== 'Tab') return;
+  const top = topModal();
+  if (!top) return;
+  const items = [...top.querySelectorAll('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+    .filter(el => !el.disabled && el.type !== 'hidden' && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
+  if (!items.length) return;
+  const first = items[0], last = items[items.length - 1], at = document.activeElement;
+  const inside = items.includes(at);
+  if (e.shiftKey && (at === first || !inside)) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && (at === last || !inside)) { e.preventDefault(); first.focus(); }
 });
 
 // ── Confirm Dialog (Premium Modal) ───────────────────────────────
@@ -331,14 +383,19 @@ const initApp = () => {
     }, 5000);
   });
 
-  // Mark current nav item as active
+  // Mark the current nav item, unless the page already did. Only the closest
+  // match lights up, so Dashboard (/admin) isn't active on every /admin/... page.
   const path = window.location.pathname;
-  document.querySelectorAll('.nav-item').forEach(item => {
-    const href = item.getAttribute('href');
-    if (href && (item.getAttribute('href') === path || path.startsWith(href + '/'))) {
-      item.classList.add('active');
-    }
-  });
+  const navItems = [...document.querySelectorAll('.nav-item')];
+  if (!navItems.some(item => item.classList.contains('active'))) {
+    let best = null, bestLen = -1;
+    navItems.forEach(item => {
+      const href = (item.getAttribute('href') || '').split('?')[0];
+      if (!href || href === '#') return;
+      if ((path === href || path.startsWith(href + '/')) && href.length > bestLen) { best = item; bestLen = href.length; }
+    });
+    if (best) best.classList.add('active');
+  }
 
   SwipeHints.init();
 };

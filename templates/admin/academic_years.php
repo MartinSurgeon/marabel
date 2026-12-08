@@ -52,16 +52,15 @@ $icon = function (string $name, int $size = 16): string {
     return '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="' . $size . '" height="' . $size . '" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="' . $paths[$name] . '"/></svg>';
 };
 
-/** One year card with its three term slots. */
-$renderYear = function (array $y) use ($e, $icon, $PHASE): void {
+/** One year card with its three term slots. $label: "Current year", "Next year" or none. */
+$renderYear = function (array $y, string $label = '') use ($e, $icon, $PHASE): void {
     $id = (int)$y['id'];
-    $chip = $y['is_current'] ? '<span class="ay-chip is-year">Current year</span>' : '';
     ?>
     <section class="card ay-year<?= $y['is_current'] ? ' is-current' : '' ?>" id="year-<?= $id ?>" aria-labelledby="year-<?= $id ?>-name">
       <header class="ay-year-head">
         <div class="ay-year-name">
           <h2 id="year-<?= $id ?>-name"><?= $e($y['year_name']) ?></h2>
-          <?= $chip ?>
+          <?php if ($label !== ''): ?><span class="ay-chip <?= $y['is_current'] ? 'is-year' : 'is-next' ?>"><?= $e($label) ?></span><?php endif; ?>
         </div>
         <button type="button" class="btn btn-ghost btn-sm ay-year-edit" data-edit-year="<?= $id ?>" aria-label="Edit <?= $e($y['year_name']) ?>">
           <?= $icon('edit', 15) ?><span>Edit year</span>
@@ -85,11 +84,14 @@ $renderYear = function (array $y) use ($e, $icon, $PHASE): void {
             <span class="ay-term-meta">
               <?= (int)$t['total_school_days'] ?> school days<?php if (!empty($t['next_term_begins'])): ?> · Next term <?= $e(SchoolCalendar::date($t['next_term_begins'])) ?><?php endif; ?>
             </span>
-            <span class="ay-term-edit"><?= $icon('edit', 13) ?>Edit</span>
+            <span class="ay-term-edit"><?= $icon('edit', 14) ?><span>Edit</span></span>
           </button>
-          <?php else: ?>
+          <?php else:
+              // The term before it already says when this one begins
+              $begins = $y['suggest'][$n]['start'] ?? ''; ?>
           <button type="button" class="ay-add" data-add-term="<?= $id ?>" data-n="<?= $n ?>">
-            <?= $icon('plus', 18) ?><span>Add Term <?= $n ?></span>
+            <span class="ay-add-icon"><?= $icon('plus', 16) ?></span>
+            <span class="ay-add-text">Add Term <?= $n ?><?php if ($begins !== ''): ?><small>Begins <?= $e(SchoolCalendar::date($begins)) ?></small><?php endif; ?></span>
           </button>
           <?php endif; ?>
         </li>
@@ -137,6 +139,8 @@ $renderYear = function (array $y) use ($e, $icon, $PHASE): void {
           !empty($cur['end_date']) => 'Ends ' . SchoolCalendar::relative($cur['end_date'], $today),
           default => '',
       };
+      // Amber once the end is near or has passed: that is when the next step is due
+      $tone = match (true) { $notYet => 'info', $ended || $soon => 'soon', default => 'ok' };
   ?>
   <section class="card ay-now" aria-labelledby="nowTitle">
     <div class="ay-now-main">
@@ -144,13 +148,15 @@ $renderYear = function (array $y) use ($e, $icon, $PHASE): void {
       <h2 class="ay-now-title" id="nowTitle"><?= $e($cur['name']) ?> · <?= $e($cur['year_name']) ?></h2>
       <p class="ay-now-meta">
         <?php if ($range !== ''): ?>
-          <?= $e($range) ?><?php if ($when): ?> · <strong class="<?= $ended ? 'is-late' : '' ?>"><?= $e($when) ?></strong><?php endif; ?>
+          <span><?= $e($range) ?></span>
+          <?php if ($when): ?><span class="ay-pill is-<?= $tone ?>"><?= $e($when) ?></span><?php endif; ?>
         <?php else: ?>
-          No dates yet · <button type="button" class="ay-inline" data-edit-term="<?= (int)$cur['id'] ?>">Add dates</button>
+          <span>No dates yet</span>
+          <button type="button" class="ay-inline" data-edit-term="<?= (int)$cur['id'] ?>">Add dates</button>
         <?php endif; ?>
       </p>
       <?php if ($prog !== null && !$notYet): ?>
-      <div class="ay-bar" role="progressbar" aria-label="How far into the term" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<?= $prog ?>"><span style="width:<?= $prog ?>%"></span></div>
+      <div class="ay-bar" role="progressbar" aria-label="How far into the term" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<?= $prog ?>" aria-valuetext="<?= $prog ?>% of the term has passed"><span style="width:<?= $prog ?>%"></span></div>
       <?php endif; ?>
     </div>
     <a class="btn <?= ($ended || $soon) ? 'btn-primary' : 'btn-outline' ?> ay-now-cta" href="<?= $base ?>/admin/transition?task=<?= $isLast ? 'year' : 'term' ?>">
@@ -162,13 +168,19 @@ $renderYear = function (array $y) use ($e, $icon, $PHASE): void {
     <span class="ay-now-warn"><?= $icon('warn', 22) ?></span>
     <div class="ay-now-main">
       <h2 class="ay-now-title">No current term</h2>
-      <p class="ay-now-meta">Teachers can't enter scores until a term is current. Open a term below and choose <strong>Make current</strong>.</p>
+      <p class="ay-now-text">Teachers can't enter scores until a term is current. Open a term below and choose <strong>Make current</strong>.</p>
     </div>
   </section>
   <?php endif; ?>
 
-  <?php foreach ($cal['groups']['now'] as $y) $renderYear($y); ?>
-  <?php foreach ($cal['groups']['next'] as $y) $renderYear($y); ?>
+  <?php foreach ($cal['groups']['now'] as $y) $renderYear($y, 'Current year'); ?>
+  <?php foreach ($cal['groups']['next'] as $i => $y) $renderYear($y, $cur && $i === 0 ? 'Next year' : ''); ?>
+
+  <!-- Phones: the header button is hidden and a new year is added here, after the last year -->
+  <button type="button" class="ay-add ay-add-year" data-new-year>
+    <span class="ay-add-icon"><?= $icon('plus', 16) ?></span>
+    <span class="ay-add-text">New academic year<small>Next: <?= $e($cal['suggest']) ?></small></span>
+  </button>
 
   <?php if ($cal['groups']['past']): ?>
   <details class="ay-past">
@@ -272,7 +284,8 @@ $renderYear = function (array $y) use ($e, $icon, $PHASE): void {
           </div>
           <div class="form-group">
             <label class="form-label" for="term-end">Ends</label>
-            <input type="date" id="term-end" name="end_date" class="form-control ay-input" aria-describedby="term-end-err">
+            <input type="date" id="term-end" name="end_date" class="form-control ay-input" aria-describedby="term-end-help term-end-err">
+            <p class="ay-hint" id="term-end-help">Vacation date on report cards.</p>
             <p class="ay-err" id="term-end-err" role="alert"></p>
           </div>
         </div>
@@ -322,83 +335,134 @@ $renderYear = function (array $y) use ($e, $icon, $PHASE): void {
 </form>
 
 <style>
+/* ── Page background ─────────────────────────────────────────────
+   A soft wash of the school purple across the top that fades into the
+   usual page colour, over a faint dot grid. Decorative only: cards stay
+   white, and text that sits on the background uses a darker grey. */
+.app-content:has(.ay-wrap) {
+    background-color: var(--clr-bg);
+    background-image:
+        radial-gradient(ellipse 65% 360px at 0 0, rgba(150, 51, 204, .15), rgba(150, 51, 204, 0) 70%),
+        radial-gradient(ellipse 55% 320px at 100% 0, rgba(79, 70, 229, .10), rgba(79, 70, 229, 0) 70%),
+        linear-gradient(to bottom, rgba(252, 250, 255, 0) 120px, var(--clr-bg) 520px),
+        radial-gradient(circle, rgba(102, 35, 145, .14) 1px, rgba(102, 35, 145, 0) 1.5px);
+    background-size: 100% 100%, 100% 100%, 100% 100%, 22px 22px;
+    background-repeat: no-repeat, no-repeat, no-repeat, repeat;
+}
+@media (prefers-contrast: more) {
+    .app-content:has(.ay-wrap) { background-image: none; }
+}
+
 .ay-wrap { max-width: 1120px; }
 .ay-wrap [hidden], .modal [hidden] { display: none !important; }
+
+/* ── Heading ── */
 .ay-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1rem; margin-bottom: 1.5rem; }
-.ay-title { margin: 0; font-size: var(--text-2xl); font-weight: 800; letter-spacing: -0.03em; color: var(--clr-text); }
-.ay-sub { margin: .25rem 0 0; max-width: 62ch; font-size: var(--text-sm); color: var(--clr-text-muted); }
-.ay-new { min-height: 44px; background: var(--clr-surface); }
+.ay-title { margin: 0; font-size: var(--text-2xl); font-weight: 800; line-height: 1.2; letter-spacing: -0.03em; color: var(--clr-text); }
+.ay-sub { margin: .35rem 0 0; max-width: 62ch; font-size: var(--text-sm); color: #475569; }
+.ay-new { min-height: 44px; background: rgba(255, 255, 255, .85); }
 
-/* Cards here are not clickable as a whole */
-.ay-now:hover, .ay-year:hover, .ay-empty:hover { box-shadow: var(--shadow-sm); }
+/* Cards here are not clickable as a whole: no hover lift */
+.ay-year:hover, .ay-empty:hover { box-shadow: var(--shadow-sm); }
 
-/* Current term */
-.ay-now { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem 1.5rem; padding: 1.25rem 1.5rem; margin-bottom: 1.5rem; border-left: 4px solid var(--clr-success); }
+/* ── Current term ── */
+.ay-now, .ay-now:hover {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem 1.5rem;
+    padding: 1.25rem 1.5rem; margin-bottom: 1.5rem;
+    border-color: #bbf0d6;
+    background: linear-gradient(115deg, #ecfdf5 0%, #ffffff 55%);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 12px 28px -18px rgba(5, 150, 105, .5);
+}
 .ay-now-main { flex: 1 1 320px; min-width: 0; }
-.ay-eyebrow { display: flex; align-items: center; gap: .5rem; margin: 0 0 .2rem; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #047857; }
+.ay-eyebrow { display: flex; align-items: center; gap: .5rem; margin: 0 0 .25rem; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #047857; }
 .ay-live { display: inline-block; width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: var(--clr-success); box-shadow: 0 0 0 3px rgba(16, 185, 129, .2); }
-.ay-now-title { margin: 0; font-size: 1.25rem; font-weight: 800; letter-spacing: -.01em; color: var(--clr-text); }
-.ay-now-meta { margin: .2rem 0 0; font-size: var(--text-sm); color: var(--clr-text-muted); }
-.ay-now-meta strong { color: var(--clr-text); }
-.ay-now-meta strong.is-late { color: #b45309; }
-.ay-bar { height: 6px; max-width: 420px; margin-top: .75rem; border-radius: 99px; background: #eef2f7; overflow: hidden; }
-.ay-bar span { display: block; height: 100%; border-radius: inherit; background: var(--clr-success); }
+.ay-now-title { margin: 0; font-size: 1.375rem; font-weight: 800; line-height: 1.25; letter-spacing: -.015em; color: var(--clr-text); }
+.ay-now-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .6rem; margin: .45rem 0 0; font-size: var(--text-sm); font-weight: 500; color: #334155; font-variant-numeric: tabular-nums; }
+.ay-now-text { margin: .2rem 0 0; font-size: var(--text-sm); color: #475569; }
+.ay-pill { display: inline-flex; align-items: center; padding: 1px 10px; border-radius: 99px; font-size: 12px; font-weight: 700; line-height: 1.7; white-space: nowrap; }
+.ay-pill.is-ok   { background: #d1fae5; color: #065f46; }
+.ay-pill.is-soon { background: #fef3c7; color: #92400e; }
+.ay-pill.is-info { background: var(--clr-info-bg); color: #1d4ed8; }
+.ay-bar { height: 8px; max-width: 460px; margin-top: .85rem; border-radius: 99px; background: rgba(15, 23, 42, .08); overflow: hidden; }
+.ay-bar span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #34d399, #059669); }
 .ay-now-cta { min-height: 44px; }
-.ay-now.is-none { border-left-color: var(--clr-warning); background: var(--clr-warning-bg); align-items: flex-start; flex-wrap: nowrap; }
-.ay-now-warn { color: var(--clr-warning); flex-shrink: 0; margin-top: 2px; }
+.ay-now.is-none, .ay-now.is-none:hover { align-items: flex-start; flex-wrap: nowrap; border-color: #fcd34d; background: linear-gradient(115deg, #fffbeb 0%, #ffffff 60%); box-shadow: var(--shadow-sm); }
+.ay-now-warn { color: #d97706; flex-shrink: 0; margin-top: 2px; }
 .ay-inline { padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: var(--clr-primary); cursor: pointer; text-decoration: underline; }
 
-/* Years */
-.ay-year { padding: 0; margin-bottom: 1.25rem; overflow: hidden; }
+/* ── Years ── */
+.ay-year { container: ay-year / inline-size; padding: 0; margin-bottom: 1.25rem; overflow: hidden; }
+.ay-year.is-current { border-color: var(--clr-primary-200); }
 .ay-year-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .85rem 1rem .85rem 1.25rem; border-bottom: 1px solid var(--clr-border); }
-.ay-year.is-current .ay-year-head { background: var(--clr-primary-50); }
+.ay-year.is-current .ay-year-head { background: linear-gradient(90deg, var(--clr-primary-50), #ffffff); }
 .ay-year-name { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .75rem; min-width: 0; }
 .ay-year-name h2 { margin: 0; font-size: 1.125rem; font-weight: 800; letter-spacing: -.01em; color: var(--clr-text); font-variant-numeric: tabular-nums; }
 .ay-year-edit { min-height: 40px; flex-shrink: 0; }
 .ay-terms { list-style: none; margin: 0; padding: 1rem 1.25rem 1.25rem; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
 .ay-terms > li { min-width: 0; }
 
-.ay-term { width: 100%; height: 100%; min-height: 118px; display: flex; flex-direction: column; align-items: stretch; gap: .3rem; padding: .85rem 1rem; text-align: left; border: 1px solid var(--clr-border); border-radius: var(--radius-md); background: var(--clr-surface); font: inherit; color: inherit; cursor: pointer; transition: border-color var(--dur-fast), box-shadow var(--dur-fast); }
-.ay-term:hover { border-color: var(--clr-primary-300); box-shadow: var(--shadow-sm); }
+/* A term */
+.ay-term { position: relative; width: 100%; height: 100%; min-height: 118px; display: flex; flex-direction: column; align-items: stretch; gap: .3rem; padding: .85rem 1rem; text-align: left; border: 1px solid var(--clr-border); border-radius: var(--radius-md); background: var(--clr-surface); font: inherit; color: inherit; cursor: pointer; transition: border-color var(--dur-fast), box-shadow var(--dur-fast), transform var(--dur-fast); }
+.ay-term:hover { border-color: var(--clr-primary-300); box-shadow: 0 8px 18px -10px rgba(102, 35, 145, .35); transform: translateY(-1px); }
+.ay-term:active { transform: none; }
 .ay-term:focus-visible, .ay-add:focus-visible, .ay-inline:focus-visible, .ay-past summary:focus-visible { outline: 3px solid var(--clr-primary-300); outline-offset: 2px; }
 .ay-term.is-current { border-color: #6ee7b7; background: #f3fdf9; box-shadow: inset 3px 0 0 var(--clr-success); }
+.ay-term.is-current:hover { box-shadow: inset 3px 0 0 var(--clr-success), 0 8px 18px -10px rgba(5, 150, 105, .4); }
 .ay-term.is-finished .ay-term-name, .ay-term.is-finished .ay-term-dates { color: var(--clr-text-muted); }
 .ay-term-top { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; }
 .ay-term-name { font-size: 15px; font-weight: 700; color: var(--clr-text); line-height: 1.3; overflow-wrap: anywhere; }
 .ay-term-name small { display: block; font-size: 12px; font-weight: 500; color: var(--clr-text-muted); }
 .ay-term-dates { font-size: var(--text-sm); font-weight: 600; color: var(--clr-text); font-variant-numeric: tabular-nums; }
-.ay-term-dates.is-missing { font-weight: 500; color: #b45309; }
+.ay-term-dates.is-missing { font-weight: 600; color: #b45309; }
 .ay-term-meta { font-size: 12px; color: var(--clr-text-muted); line-height: 1.45; }
 .ay-term-edit { display: inline-flex; align-items: center; gap: .3rem; margin-top: auto; padding-top: .35rem; font-size: 12px; font-weight: 700; color: var(--clr-primary); }
 
-.ay-add { width: 100%; height: 100%; min-height: 118px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .35rem; padding: .75rem; border: 1.5px dashed #cbd5e1; border-radius: var(--radius-md); background: transparent; font: inherit; font-size: var(--text-sm); font-weight: 600; color: var(--clr-text-muted); cursor: pointer; transition: border-color var(--dur-fast), color var(--dur-fast), background var(--dur-fast); }
-.ay-add:hover { border-color: var(--clr-primary-300); color: var(--clr-primary); background: var(--clr-primary-50); }
+/* An empty slot, and the new-year button on phones */
+.ay-add { width: 100%; height: 100%; min-height: 118px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .45rem; padding: .75rem; border: 1.5px dashed #cbd5e1; border-radius: var(--radius-md); background: rgba(248, 250, 252, .7); font: inherit; color: #475569; text-align: center; cursor: pointer; transition: border-color var(--dur-fast), color var(--dur-fast), background var(--dur-fast); }
+.ay-add:hover { border-color: var(--clr-primary-300); color: var(--clr-primary-700); background: var(--clr-primary-50); }
+.ay-add-icon { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; flex-shrink: 0; border: 1px solid var(--clr-border); border-radius: 50%; background: #fff; color: var(--clr-primary); }
+.ay-add:hover .ay-add-icon { border-color: var(--clr-primary-200); }
+.ay-add-text { font-size: var(--text-sm); font-weight: 700; line-height: 1.3; }
+.ay-add-text small { display: block; margin-top: 2px; font-size: 12px; font-weight: 500; color: var(--clr-text-muted); }
+.ay-add-year { display: none; }
 
 .ay-chip { display: inline-flex; align-items: center; gap: .35rem; padding: 2px 9px; border-radius: 99px; font-size: 11px; font-weight: 700; line-height: 1.6; white-space: nowrap; background: #f1f5f9; color: #475569; }
 .ay-chip.is-current { background: var(--clr-success-bg); color: #047857; }
 .ay-chip.is-current::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--clr-success); }
-.ay-chip.is-upcoming { background: var(--clr-info-bg); color: #1d4ed8; }
+.ay-chip.is-upcoming, .ay-chip.is-next { background: var(--clr-info-bg); color: #1d4ed8; }
 .ay-chip.is-started { background: var(--clr-warning-bg); color: #b45309; }
 .ay-chip.is-year { background: var(--clr-primary-100); color: var(--clr-primary-700); }
 
-/* Earlier years */
+/* A narrow year card (phones, and tablets with the menu open): terms become a list */
+@container ay-year (max-width: 640px) {
+    .ay-terms { grid-template-columns: 1fr; gap: .5rem; padding: .75rem; }
+    .ay-term { min-height: 0; gap: .2rem; padding: .8rem 3.5rem .85rem 1rem; }
+    .ay-term-edit { position: absolute; top: 50%; right: .75rem; width: 36px; height: 36px; margin: -18px 0 0; padding: 0; justify-content: center; border-radius: 50%; background: var(--clr-primary-50); }
+    .ay-term-edit span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .ay-add { min-height: 56px; flex-direction: row; justify-content: flex-start; gap: .75rem; padding: .6rem 1rem; text-align: left; }
+}
+@supports not (container-type: inline-size) {
+    @media (max-width: 640px) { .ay-terms { grid-template-columns: 1fr; } .ay-term, .ay-add { min-height: 0; } }
+}
+
+/* ── Earlier years ── */
 .ay-past { margin-top: .5rem; }
-.ay-past summary { display: inline-flex; align-items: center; gap: .5rem; min-height: 44px; padding: 0 .75rem; margin-left: -.75rem; border-radius: var(--radius-md); font-size: var(--text-sm); font-weight: 700; color: var(--clr-text-muted); cursor: pointer; list-style: none; }
+.ay-past summary { display: inline-flex; align-items: center; gap: .5rem; min-height: 44px; padding: 0 .75rem; margin-left: -.75rem; border-radius: var(--radius-md); font-size: var(--text-sm); font-weight: 700; color: #475569; cursor: pointer; list-style: none; }
 .ay-past summary::-webkit-details-marker { display: none; }
-.ay-past summary:hover { color: var(--clr-text); background: var(--clr-surface-2); }
+.ay-past summary:hover { color: var(--clr-text); background: rgba(255, 255, 255, .7); }
 .ay-past summary span { font-weight: 500; }
 .ay-past summary svg { transform: rotate(-90deg); transition: transform var(--dur-fast); }
 .ay-past[open] summary svg { transform: none; }
 .ay-past-body { margin-top: .75rem; }
 
-/* First run */
+/* ── First run ── */
 .ay-empty { padding: 3.5rem 1.5rem; text-align: center; border-style: dashed; }
 .ay-empty-icon { display: inline-flex; padding: 1.1rem; margin-bottom: 1rem; border-radius: 50%; background: var(--clr-primary-50); color: var(--clr-primary); }
 .ay-empty h2 { margin: 0 0 .4rem; font-size: 1.25rem; font-weight: 800; color: var(--clr-text); }
 .ay-empty p { max-width: 42ch; margin: 0 auto 1.5rem; font-size: var(--text-sm); color: var(--clr-text-muted); }
 .ay-empty-btn { min-height: 44px; }
 
-/* Dialogs */
+/* ── Dialogs ── */
 .ay-input { min-height: 44px; }
 .ay-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; }
 .ay-hint { margin: .35rem 0 0; font-size: 12px; color: var(--clr-text-muted); line-height: 1.45; }
@@ -421,17 +485,19 @@ $renderYear = function (array $y) use ($e, $icon, $PHASE): void {
 #modal-year .modal-footer .btn, #modal-term .modal-footer .btn { min-height: 44px; }
 
 @media (max-width: 768px) {
-    .ay-now { padding: 1rem 1.1rem; }
+    .ay-now, .ay-now:hover { padding: 1rem 1.1rem; }
     .ay-now-cta { width: 100%; justify-content: center; }
-    .ay-new { width: 100%; justify-content: center; }
 }
 @media (max-width: 640px) {
-    .ay-terms { grid-template-columns: 1fr; padding: .75rem; gap: .6rem; }
+    .ay-head { margin-bottom: 1.1rem; }
+    .ay-title { font-size: 1.5rem; }
+    .ay-now-title { font-size: 1.25rem; }
+    /* Adding a year is a once-a-year job: on phones it waits at the end of the list */
+    .ay-new { display: none; }
+    .ay-add-year { display: flex; flex-direction: row; justify-content: flex-start; gap: .75rem; height: auto; min-height: 64px; margin: 0 0 1.25rem; padding: .75rem 1rem; text-align: left; background: rgba(255, 255, 255, .75); }
     .ay-year-head { padding: .7rem .75rem .7rem 1rem; }
-    .ay-year-edit span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .ay-year-edit span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
     .ay-year-edit { min-width: 44px; min-height: 44px; justify-content: center; padding: 0; }
-    .ay-term { min-height: 0; }
-    .ay-add { min-height: 56px; flex-direction: row; }
 }
 @media (max-width: 480px) {
     .ay-row { grid-template-columns: 1fr; }
@@ -440,6 +506,7 @@ $renderYear = function (array $y) use ($e, $icon, $PHASE): void {
 }
 @media (prefers-reduced-motion: reduce) {
     .ay-term, .ay-add, .ay-past summary svg { transition: none; }
+    .ay-term:hover { transform: none; }
 }
 </style>
 
@@ -666,9 +733,12 @@ document.addEventListener('DOMContentLoaded', () => {
   // Back from the browser's cache: buttons work again
   window.addEventListener('pageshow', ev => { if (ev.persisted) { Loader.hide(); $('year-save').disabled = false; $('term-save').disabled = false; } });
 
-  // Opened from Session Transition (or a link): go straight to the right dialog
-  if (params.get('add_term')) addTerm(+params.get('add_term'), +params.get('n') || 1, RETURN);
-  else if (params.get('edit_term')) editTerm(+params.get('edit_term'), RETURN);
-  else if (params.get('add_year')) newYear(params.get('add_year'), RETURN);
+  // Opened from Session Transition (or a link): go straight to the right dialog.
+  // Then tidy the address, so a refresh doesn't open it again.
+  const auto = params.get('add_term') ? () => addTerm(+params.get('add_term'), +params.get('n') || 1, RETURN)
+             : params.get('edit_term') ? () => editTerm(+params.get('edit_term'), RETURN)
+             : params.get('add_year') ? () => newYear(params.get('add_year'), RETURN)
+             : null;
+  if (auto) { auto(); history.replaceState(null, '', location.pathname); }
 });
 </script>
