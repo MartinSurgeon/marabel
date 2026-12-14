@@ -15,6 +15,9 @@ $term    = $activeTerm;
 $totalClasses    = count($classes);
 $publishedCount  = count(array_filter($classes, fn($c) => $c['is_published']));
 $lockedCount     = count(array_filter($classes, fn($c) => !$c['is_published'] && ($c['locked_subjects'] >= $c['total_subjects'] && $c['total_subjects'] > 0)));
+// Classes where some pupils still have no headteacher comment
+$headGapCount    = count(array_filter($classes, fn($c) => (int)$c['student_count'] > (int)($c['head_done'] ?? 0)));
+$warnIcon = '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" width="14" height="14" aria-hidden="true" style="flex-shrink:0; margin-top:1px;"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>';
 ?>
 
 <!-- ── Page Header ──────────────────────────────────────────────── -->
@@ -47,6 +50,7 @@ $lockedCount     = count(array_filter($classes, fn($c) => !$c['is_published'] &&
     <span class="text-muted" style="font-size:var(--text-xs); font-weight:600;">
       <?= $publishedCount ?>/<?= $totalClasses ?> classes published
       <?php if ($lockedCount > 0): ?> · <?= $lockedCount ?> ready to publish<?php endif; ?>
+      <?php if ($headGapCount > 0): ?> · <span style="color:#b45309;"><?= $headGapCount ?> missing headteacher comments</span><?php endif; ?>
     </span>
     <?php endif; ?>
   </div>
@@ -112,6 +116,11 @@ $lockedCount     = count(array_filter($classes, fn($c) => !$c['is_published'] &&
     $noStudents       = ($students === 0);
     $noSubjects       = ($totalSubj === 0);
     $canPublish       = $isFullyLocked && !$isPublished && !$noStudents && !$noSubjects;
+    $headDone         = min($students, (int)($c['head_done'] ?? 0));
+    $headMissing      = $students - $headDone;
+    $remarksUrl       = $base . '/admin/remarks?class_id=' . (int)$c['id'];
+    // "BASIC 5 B" for the confirm boxes, quoted safely for the onsubmit attribute
+    $classLabelJs     = htmlspecialchars(json_encode(trim($c['class_name'] . ' ' . ($c['section'] ?? ''))), ENT_QUOTES);
   ?>
   <div class="card hover-lift" style="padding:0; overflow:hidden; border:1px solid var(--clr-border); display:flex; flex-direction:column;
       <?= $isPublished ? 'border-color:rgba(22,163,74,0.3);' : ($isFullyLocked ? 'border-color:rgba(234,179,8,0.35);' : '') ?>">
@@ -191,6 +200,34 @@ $lockedCount     = count(array_filter($classes, fn($c) => !$c['is_published'] &&
         </div>
       </div>
 
+      <!-- Headteacher comments: an empty one prints as an empty box on the report card -->
+      <?php if (!$noStudents): ?>
+        <?php if ($headMissing > 0): ?>
+        <div role="note" style="display:flex; gap:0.5rem; align-items:flex-start; background:rgba(234,179,8,0.08); color:#92400e; border-left:3px solid #d97706; border-radius:0 var(--radius-sm) var(--radius-sm) 0; padding:0.6rem 0.75rem; font-size:var(--text-xs); line-height:1.5;">
+          <?= $warnIcon ?>
+          <span>
+            <strong><?= match (true) {
+                $students === 1             => 'The pupil has no headteacher comment.',
+                $headMissing === $students  => "None of the {$students} pupils have a headteacher comment.",
+                $headMissing === 1          => "1 of {$students} pupils has no headteacher comment.",
+                default                     => "{$headMissing} of {$students} pupils have no headteacher comment.",
+            } ?></strong>
+            That box will be empty on their report cards.
+            <?php if ($isPublished): ?>
+              To add them, unpublish this class first. <a href="<?= $remarksUrl ?>" style="color:inherit; font-weight:700; text-decoration:underline;">See who's missing</a>
+            <?php else: ?>
+              <a href="<?= $remarksUrl ?>" style="color:inherit; font-weight:700; text-decoration:underline;">Add comments →</a>
+            <?php endif; ?>
+          </span>
+        </div>
+        <?php else: ?>
+        <div style="display:flex; gap:0.4rem; align-items:center; font-size:var(--text-xs); font-weight:600; color:#047857;">
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" width="14" height="14" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+          Headteacher comments added for all <?= $students ?> pupils
+        </div>
+        <?php endif; ?>
+      <?php endif; ?>
+
       <?php if ($isPublished && $c['published_at']): ?>
       <div style="font-size:var(--text-xs); color:var(--clr-text-muted);">
         Published: <?= date('d M Y, g:i A', strtotime($c['published_at'])) ?>
@@ -203,7 +240,7 @@ $lockedCount     = count(array_filter($classes, fn($c) => !$c['is_published'] &&
 
       <?php if ($isPublished): ?>
         <!-- Unpublish -->
-        <form method="POST" action="<?= $base ?>/admin/publish" onsubmit="return confirmUnpublish(event, '<?= htmlspecialchars($c['class_name'], ENT_QUOTES) ?>')">
+        <form method="POST" action="<?= $base ?>/admin/publish" onsubmit="return confirmUnpublish(event, <?= $classLabelJs ?>)">
           <?= CSRF::field() ?>
           <input type="hidden" name="_action" value="unpublish">
           <input type="hidden" name="class_id" value="<?= $c['id'] ?>">
@@ -238,7 +275,7 @@ $lockedCount     = count(array_filter($classes, fn($c) => !$c['is_published'] &&
           </form>
         <?php elseif (!$noStudents && !$noSubjects): ?>
           <!-- Lock All Scores -->
-          <form method="POST" action="<?= $base ?>/admin/publish" onsubmit="return confirmLock(event, '<?= htmlspecialchars($c['class_name'], ENT_QUOTES) ?>')">
+          <form method="POST" action="<?= $base ?>/admin/publish" onsubmit="return confirmLock(event, <?= $classLabelJs ?>)">
             <?= CSRF::field() ?>
             <input type="hidden" name="_action" value="lock_class">
             <input type="hidden" name="class_id" value="<?= $c['id'] ?>">
@@ -252,7 +289,7 @@ $lockedCount     = count(array_filter($classes, fn($c) => !$c['is_published'] &&
 
         <!-- Publish (Only if fully locked) -->
         <?php if ($canPublish): ?>
-          <form method="POST" action="<?= $base ?>/admin/publish" onsubmit="return confirmPublish(event, '<?= htmlspecialchars($c['class_name'], ENT_QUOTES) ?>', <?= $students ?>, <?= $totalSubj ?>)">
+          <form method="POST" action="<?= $base ?>/admin/publish" onsubmit="return confirmPublish(event, <?= $classLabelJs ?>, <?= $students ?>, <?= $totalSubj ?>, <?= $headMissing ?>, '<?= htmlspecialchars($remarksUrl, ENT_QUOTES) ?>')">
             <?= CSRF::field() ?>
             <input type="hidden" name="_action" value="publish_class">
             <input type="hidden" name="class_id" value="<?= $c['id'] ?>">
@@ -293,11 +330,21 @@ function confirmLock(e, className) {
   return false;
 }
 
-function confirmPublish(e, className, students, subjects) {
+function confirmPublish(e, className, students, subjects, headMissing = 0, remarksUrl = '') {
   e.preventDefault();
+  // Missing headteacher comments can't be added once published: say so before, not after
+  const gap = headMissing > 0
+    ? `<div style="margin-bottom:1rem; padding:0.75rem; text-align:left; background:#fffbeb; border:1px solid #fde68a; border-radius:var(--radius-md); color:#92400e; font-size:13px; line-height:1.5;">
+         <strong>${students === 1 ? 'The pupil has no headteacher comment.'
+                 : headMissing === students ? 'None of the ' + students + ' pupils have a headteacher comment.'
+                 : headMissing + ' of ' + students + (headMissing === 1 ? ' pupils has' : ' pupils have') + ' no headteacher comment.'}</strong>
+         That box will be empty on their report cards, and comments can't be added while the class is published.
+         <a href="${remarksUrl}" style="color:inherit; font-weight:800; text-decoration:underline;">Add comments first</a>
+       </div>`
+    : '';
   confirmAction({
     title:       `Publish ${className}?`,
-    message:     `This will compute positions and proficiency levels for ${students} student(s) across ${subjects} subject(s). Results will become visible to parents and students immediately.
+    message:     `${gap}This will compute positions and proficiency levels for ${students} student(s) across ${subjects} subject(s). Results will become visible to parents and students immediately.
                   <div style="margin-top:1.25rem;">
                     <label style="display:flex; align-items:center; gap:0.75rem; padding:0.75rem; background:rgba(0,0,0,0.03); border-radius:var(--radius-md); cursor:pointer; border:1px solid rgba(0,0,0,0.05);">
                       <input type="checkbox" id="sms-notif-check" style="width:18px; height:18px; accent-color:var(--clr-primary);">
@@ -307,7 +354,7 @@ function confirmPublish(e, className, students, subjects) {
                       </div>
                     </label>
                   </div>`,
-    confirmText: 'Compute & Publish',
+    confirmText: headMissing > 0 ? 'Publish anyway' : 'Compute & Publish',
     type:        'danger'
   }, () => { 
     const isChecked = document.getElementById('sms-notif-check').checked;

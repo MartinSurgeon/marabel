@@ -79,7 +79,12 @@ class PublishController {
                  JOIN sba_component_scores x ON x.student_id = s.id AND x.class_subject_id = cs.id AND x.term_id = cs.term_id
                  JOIN exam_scores e ON e.student_id = s.id AND e.class_subject_id = cs.id AND e.term_id = cs.term_id
                  WHERE cs.class_id = c.id AND cs.term_id = ?
-                   AND " . Guard::sbaCompleteSql('x') . " AND e.raw_score IS NOT NULL) AS complete_entries
+                   AND " . Guard::sbaCompleteSql('x') . " AND e.raw_score IS NOT NULL) AS complete_entries,
+                -- Students with a headteacher comment this term (an empty one prints an empty box)
+                (SELECT COUNT(*) FROM students s
+                 JOIN student_remarks r ON r.student_id = s.id AND r.term_id = ?
+                 WHERE s.current_class_id = c.id AND s.status = 'active' AND s.academic_year_id = ?
+                   AND TRIM(IFNULL(r.headmaster_remark, '')) <> '') AS head_done
              FROM classes c
              JOIN school_levels sl ON sl.id = c.level_id
              LEFT JOIN report_card_locks rcl ON (rcl.class_id = c.id AND rcl.term_id = ?)
@@ -91,6 +96,8 @@ class PublishController {
                 $activeTerm['id'],   // locked_subjects
                 $activeYear['id'],   // complete_entries: students this year
                 $activeTerm['id'],   // complete_entries: subjects this term
+                $activeTerm['id'],   // head_done: remarks this term
+                $activeYear['id'],   // head_done: students this year
                 $activeTerm['id'],   // report_card_locks
                 $activeYear['id'],   // classes this year
             ]
@@ -180,7 +187,8 @@ class PublishController {
             );
 
             DB::commit();
-            $className = DB::queryValue("SELECT class_name FROM classes WHERE id = ?", [$classId]);
+            // "BASIC 5 B", not just "BASIC 5": several classes can share a name
+            $className = DB::queryValue("SELECT TRIM(CONCAT(class_name, ' ', IFNULL(section, ''))) FROM classes WHERE id = ?", [$classId]);
             
             require_once __DIR__ . '/../Helpers/Notification.php';
             // 1. Notify Admins (Global is okay for system update)
@@ -226,7 +234,14 @@ class PublishController {
              *    Notification::send($s['user_id'], "Report Card Released", "Your results for the current term have been published.", 'success', '/student');
              * }
              */
-            Session::flash('success', "Results published! Parents and students can now view report cards.");
+            // Published anyway with comments missing: say so, and how to fix it
+            $missing = $this->missingHeadComments($classId, $termId);
+            if ($missing > 0) {
+                Session::flash('warning', "{$className} is published, but " . ($missing === 1 ? '1 pupil has' : "{$missing} pupils have")
+                    . " no headteacher comment, so that box is empty on their report cards. To add them: unpublish the class, add the comments in Headteacher Remarks, then publish again.");
+            } else {
+                Session::flash('success', "Results published! Parents and students can now view report cards.");
+            }
         } catch (\Throwable $e) {
             if (DB::inTransaction()) DB::rollBack();
             Session::flash('error', "Publishing failed: " . $e->getMessage());
@@ -267,6 +282,17 @@ class PublishController {
         $this->redirect();
     }
 
+
+    /** Current pupils of the class with no headteacher comment for the term. */
+    private function missingHeadComments(int $classId, int $termId): int {
+        return (int)DB::queryValue(
+            "SELECT COUNT(*) FROM students s
+             LEFT JOIN student_remarks r ON r.student_id = s.id AND r.term_id = ?
+             WHERE s.current_class_id = ? AND s.status = 'active'
+               AND TRIM(IFNULL(r.headmaster_remark, '')) = ''",
+            [$termId, $classId]
+        );
+    }
 
     private function requireClassTerm(): array {
         $classId = (int)($_POST['class_id'] ?? 0);

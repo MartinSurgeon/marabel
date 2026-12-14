@@ -251,8 +251,19 @@ is "…stored as a headteacher remark" "$(q "SELECT COUNT(*) FROM predefined_rem
 hm 'Recommended for promotion.' > /dev/null
 is "A built-in quick remark is not saved again" "$(q "SELECT COUNT(*) FROM predefined_remarks WHERE content='Recommended for promotion.'")" "0"
 
+# Basic 8 has no headteacher comments: every step must say so instead of printing a made-up one
+get admin /admin/publish > "$OUT/publish.html"
+ok "Publish page warns when pupils have no headteacher comment" "$(grep -q 'no headteacher comment\|have a headteacher comment' "$OUT/publish.html" && echo 1 || echo 0)"
+is "Headteacher Remarks is in the side menu" "$(grep -c 'admin/remarks" class="nav-item' "$OUT/publish.html")" "1"
+
 for c in $C9A $C8A $C8B; do form admin /admin/publish _action=lock_class class_id=$c term_id=$TM; form admin /admin/publish _action=publish_class class_id=$c term_id=$TM send_sms=0; done
 is "Publishing works" "$(q "SELECT COUNT(*) FROM report_card_locks WHERE term_id=$TM AND is_published=1")" "3"
+ok "Publishing with missing headteacher comments says so" "$(flashed warning)"
+get admin "/report?student=$E8&term=$TM" > "$OUT/report_e8.html"
+is "Report card with no headteacher comment has no made-up one" "$(grep -c 'Recommended for promotion' "$OUT/report_e8.html")" "0"
+get admin "/admin/publish/print?class_id=$C8A&term_id=$TM" > "$OUT/bulk8a.html"
+is "Bulk Print warns about cards with no headteacher comment" "$(grep -c 'class="head-gap' "$OUT/bulk8a.html")" "1"
+is "…and prints no made-up comment" "$(grep -c 'Recommended for promotion' "$OUT/bulk8a.html")" "0"
 is "Locked: teacher cannot change scores" "$(succeeded "$(put subj $K $ENG9 raw_score 99)")" "0"
 is "Published: form teacher cannot change remarks" "$(succeeded "$(ft $K teacher_remark 'changed after publish')")" "0"
 is "Published: form teacher cannot change attendance" "$(succeeded "$(ft $K days_present 40)")" "0"

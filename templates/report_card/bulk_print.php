@@ -9,7 +9,7 @@
  */
 
 global $bp_classInfo, $bp_term, $bp_students, $bp_scores, $bp_aggregates,
-  $bp_remarks, $bp_attendance, $bp_classSize, $bp_classTeacher, $bp_isPublished;
+  $bp_remarks, $bp_attendance, $bp_classSize, $bp_classTeacher, $bp_isPublished, $bp_canAddRemarks;
 
 $classInfo    = $bp_classInfo ?? [];
 $term         = $bp_term ?? [];
@@ -25,6 +25,12 @@ $gradingSystem = $classInfo['grading_system'] ?? 'proficiency';
 $scale = ($gradingSystem === 'waec') ? WAEC_SCALE : PROFICIENCY_SCALE;
 
 $base = defined('APP_BASE') ? APP_BASE : '';
+
+// Pupils whose card has no headteacher comment (that box prints empty)
+$headMissing = array_values(array_filter($students, fn($s) => trim((string)($remarksData[$s['id']]['headmaster_remark'] ?? '')) === ''));
+$headMissingCount = count($headMissing);
+$canAddRemarks = !empty($bp_canAddRemarks);
+$isPublished   = !empty($bp_isPublished);
 
 // Signature and Stamp Paths
 $sigPath = null;
@@ -126,6 +132,28 @@ if (!function_exists('ordinal')) {
       z-index: 100;
       border: 1px solid #ddd;
     }
+
+    .head-gap {
+      width: 210mm;
+      max-width: calc(100% - 24px);
+      box-sizing: border-box;
+      margin: 0 auto 10px auto;
+      padding: 12px 18px;
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+      background: #fffbeb;
+      border: 1px solid #fcd34d;
+      border-left: 4px solid #d97706;
+      border-radius: 8px;
+      color: #78350f;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .head-gap svg { flex-shrink: 0; color: #d97706; margin-top: 1px; }
+    .head-gap a { color: #78350f; font-weight: 700; }
+    .head-gap details { margin-top: 6px; }
+    .head-gap summary { cursor: pointer; font-weight: 700; }
 
     .toolbar-info h2 {
       margin: 0;
@@ -455,7 +483,7 @@ if (!function_exists('ordinal')) {
     </div>
     <div class="toolbar-actions">
       <a href="<?= $base ?>/admin/publish" class="btn btn-outline">Back</a>
-      <button onclick="window.print()" class="btn btn-primary">
+      <button type="button" onclick="printAll()" class="btn btn-primary">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6v-8z" />
         </svg>
@@ -463,6 +491,34 @@ if (!function_exists('ordinal')) {
       </button>
     </div>
   </div>
+
+  <?php if ($headMissingCount > 0): ?>
+  <!-- Missing headteacher comments: shown on screen only, never printed -->
+  <div class="head-gap no-print" role="alert">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+    <div>
+      <strong>
+        <?= $headMissingCount === count($students)
+            ? (count($students) === 1 ? 'This report card has no headteacher comment.' : 'None of these ' . count($students) . ' report cards has a headteacher comment.')
+            : $headMissingCount . ' of ' . count($students) . ' report cards ' . ($headMissingCount === 1 ? 'has' : 'have') . ' no headteacher comment.' ?>
+      </strong>
+      That box will print empty.
+      <?php if ($canAddRemarks && $isPublished): ?>
+        To add them: unpublish the class in <a href="<?= $base ?>/admin/publish">Publish Reports</a>, add the comments in <a href="<?= $base ?>/admin/remarks?class_id=<?= (int)$classInfo['class_id'] ?>">Headteacher Remarks</a>, then publish again.
+      <?php elseif ($canAddRemarks): ?>
+        <a href="<?= $base ?>/admin/remarks?class_id=<?= (int)$classInfo['class_id'] ?>">Add comments in Headteacher Remarks</a>, then come back to print.
+      <?php else: ?>
+        Ask the headteacher to add them before printing.
+      <?php endif; ?>
+      <?php if ($headMissingCount < count($students)): ?>
+      <details>
+        <summary>Show who</summary>
+        <?= htmlspecialchars(implode(', ', array_map(fn($s) => $s['full_name'], $headMissing))) ?>
+      </details>
+      <?php endif; ?>
+    </div>
+  </div>
+  <?php endif; ?>
 
   <?php
   foreach ($students as $student):
@@ -608,7 +664,7 @@ if (!function_exists('ordinal')) {
 
             <div class="remarks-box" style="margin-bottom:0;">
               <span class="remarks-title">Headteacher's Comments / Recommendations:</span>
-              <span class="remarks-content" style="min-height:40px;"><?= htmlspecialchars($rem['headmaster_remark'] ?? 'Recommended for promotion.') ?></span>
+              <span class="remarks-content" style="min-height:40px;"><?php /* Empty when no comment is saved: never a made-up one */ ?><?= htmlspecialchars(trim((string)($rem['headmaster_remark'] ?? ''))) ?></span>
             </div>
           </div>
 
@@ -650,6 +706,18 @@ if (!function_exists('ordinal')) {
     </div>
 
   <?php endforeach; ?>
+
+  <script>
+    // One last check before paper is used: cards with no headteacher comment
+    function printAll() {
+      var missing = <?= (int)$headMissingCount ?>, total = <?= count($students) ?>;
+      var what = missing === total
+        ? (total === 1 ? 'This report card has no headteacher comment.' : 'None of these ' + total + ' report cards has a headteacher comment.')
+        : missing + ' of ' + total + ' report cards ' + (missing === 1 ? 'has' : 'have') + ' no headteacher comment.';
+      if (missing > 0 && !window.confirm(what + ' That box will print empty.\n\nPrint anyway?')) return;
+      window.print();
+    }
+  </script>
 
 </body>
 

@@ -558,7 +558,7 @@ foreach (['png', 'jpg', 'jpeg'] as $ext) {
 
           <div class="remarks-box" style="margin-bottom:0;">
             <span class="remarks-title">Headteacher's Comments / Recommendations:</span>
-            <span class="remarks-content" style="min-height:40px;"><?= htmlspecialchars($remarks['headmaster_remark'] ?? 'Recommended for promotion.') ?></span>
+            <span class="remarks-content" style="min-height:40px;"><?php /* Empty when no comment is saved: never a made-up one */ ?><?= htmlspecialchars(trim((string)($remarks['headmaster_remark'] ?? ''))) ?></span>
           </div>
         </div>
 

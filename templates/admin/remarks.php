@@ -7,7 +7,7 @@
  * templates/layout/remarks_ui.php, assets/css/remarks.css, assets/js/remarks.js.
  */
 
-$pageTitle = 'Terminal Remarks';
+$pageTitle = 'Headteacher Remarks';
 include __DIR__ . '/../layout/header.php';
 require_once __DIR__ . '/../layout/remarks_ui.php';
 
@@ -32,7 +32,7 @@ $pct = $total ? round($done / $total * 100) : 0;
 <!-- ── Page header ───────────────────────────────────────────── -->
 <div class="mc-head">
   <div>
-    <h1 class="mc-title">Terminal Remarks</h1>
+    <h1 class="mc-title">Headteacher Remarks</h1>
     <p class="mc-sub">Headteacher's comments for report cards · <?= $h($activeTerm['year_name'] . ' ' . $activeTerm['name']) ?></p>
   </div>
   <div id="save-indicator" class="mc-indicator" role="status" aria-live="polite"></div>
@@ -79,7 +79,7 @@ $pct = $total ? round($done / $total * 100) : 0;
   <?= remark_icon('lock', 18) ?>
   <div>
     <strong>Results for <?= $h($className) ?> are published, so these remarks are read-only.</strong><br>
-    Unpublish the class under Publish Reports if a comment needs changing.
+    To add or change a comment, unpublish the class under Publish Reports, then publish it again.
   </div>
 </div>
 <?php endif; ?>

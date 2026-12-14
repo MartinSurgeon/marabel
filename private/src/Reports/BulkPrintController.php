@@ -163,7 +163,11 @@ class BulkPrintController {
         );
 
         global $bp_classInfo, $bp_term, $bp_students, $bp_scores, $bp_aggregates,
-               $bp_remarks, $bp_attendance, $bp_classSize, $bp_classTeacher, $bp_isPublished;
+               $bp_remarks, $bp_attendance, $bp_classSize, $bp_classTeacher, $bp_isPublished,
+               $bp_canAddRemarks;
+
+        // Headteacher Remarks works on the current term, and only for admins
+        $bp_canAddRemarks = $role === 'admin' && $termIsActive === 1;
 
         $bp_classInfo    = $classInfo;
         $bp_term         = $term;
