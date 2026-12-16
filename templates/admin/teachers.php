@@ -6,8 +6,9 @@
 $pageTitle = 'Teachers Management';
 include __DIR__ . '/../layout/header.php';
 
-global $teachersList, $classesList, $subjectsList, $assignmentsList;
+global $teachersList, $classesList, $subjectsList, $assignmentsList, $unassignedList;
 $base     = defined('APP_BASE') ? APP_BASE : '';
+$unassigned = $unassignedList ?? [];
 $teachers = $teachersList ?? [];
 $classes  = $classesList ?? [];
 $subjects = $subjectsList ?? [];
@@ -193,6 +194,90 @@ $totalPairings     = count($assignments);
     </div>
   </div>
 </div>
+
+<?php if ($unassigned):
+  $activeTeacherOptions = array_values(array_filter($teachers, fn($t) => !empty($t['is_active'])));
+?>
+<!-- ══ Subjects with no teacher (this term) ══════════════════════ -->
+<section class="card nt-card mb-6" id="no-teacher" aria-labelledby="nt-title">
+  <div class="nt-head">
+    <h2 class="nt-title" id="nt-title">Subjects with no teacher <span class="nt-count"><?= count($unassigned) ?></span></h2>
+    <p class="nt-sub">These still show on Enter Scores and count for the class, but no teacher can see them. Give each one a teacher, or remove it if the class doesn't take it.</p>
+  </div>
+  <ul class="nt-list">
+    <?php foreach ($unassigned as $u):
+      $uClass = trim($u['class_name'] . ' ' . ($u['section'] ?? ''));
+      $uLabel = $uClass . ' · ' . $u['subject_name'];
+      $members = (int)$u['pupils_with_marks'];
+      $leavers = (int)$u['leavers_with_marks'];
+    ?>
+    <li class="nt-row">
+      <div class="nt-what">
+        <div class="nt-name"><?= htmlspecialchars($uLabel) ?></div>
+        <div class="nt-meta">
+          <?= htmlspecialchars($u['subject_level']) ?> subject
+          <?php if ((int)$u['same_name'] > 0): ?>
+            · <span class="nt-warn">the class has another <?= htmlspecialchars($u['subject_name']) ?></span>
+          <?php elseif (!empty($u['other_level'])): ?>
+            · <span class="nt-warn">from another level</span>
+          <?php endif; ?>
+          · <?= $members ? "{$members} pupil" . ($members === 1 ? '' : 's') . " in the class " . ($members === 1 ? 'has' : 'have') . " marks" : 'no marks from pupils in the class' ?>
+        </div>
+      </div>
+      <form method="POST" action="<?= $base ?>/admin/teachers" class="nt-assign">
+        <?= CSRF::field() ?>
+        <input type="hidden" name="_action" value="assign_subject">
+        <input type="hidden" name="class_ids[]" value="<?= (int)$u['class_id'] ?>">
+        <input type="hidden" name="subject_ids[]" value="<?= (int)$u['subject_id'] ?>">
+        <label class="sr-only" for="nt-teacher-<?= (int)$u['id'] ?>">Teacher for <?= htmlspecialchars($uLabel) ?></label>
+        <select name="teacher_id" id="nt-teacher-<?= (int)$u['id'] ?>" class="form-control nt-select" required>
+          <option value="">Choose a teacher…</option>
+          <?php foreach ($activeTeacherOptions as $t): ?>
+            <option value="<?= (int)$t['id'] ?>"><?= htmlspecialchars($t['full_name']) ?></option>
+          <?php endforeach; ?>
+        </select>
+        <button type="submit" class="btn btn-primary btn-sm">Assign</button>
+      </form>
+      <?php if ($members === 0): ?>
+        <button type="button" class="btn btn-ghost btn-sm nt-remove"
+                onclick="removeUnassigned(<?= (int)$u['id'] ?>, <?= htmlspecialchars(json_encode($uLabel), ENT_QUOTES) ?>, <?= $leavers ?>)">Remove</button>
+      <?php else: ?>
+        <span class="nt-keep" title="Pupils in the class have marks for it, so it can't be removed">Has marks</span>
+      <?php endif; ?>
+    </li>
+    <?php endforeach; ?>
+  </ul>
+</section>
+
+<form method="POST" action="<?= $base ?>/admin/teachers" id="form-unassigned-remove" style="display:none">
+  <?= CSRF::field() ?>
+  <input type="hidden" name="_action" value="remove_unassigned">
+  <input type="hidden" name="assignment_id" id="del-unassigned-id">
+</form>
+
+<style>
+.nt-card { padding:1.25rem 1.5rem; border:1px solid var(--clr-border); border-left:4px solid #d97706; border-radius:14px; }
+.nt-head { margin-bottom:.75rem; }
+.nt-title { margin:0; font-size:var(--text-lg); font-weight:800; color:var(--clr-text); display:flex; align-items:center; gap:.5rem; }
+.nt-count { display:inline-flex; align-items:center; justify-content:center; min-width:24px; height:24px; padding:0 8px; border-radius:9999px; background:var(--clr-warning-bg); color:#92400e; font-size:12px; font-weight:800; }
+.nt-sub { margin:.25rem 0 0; font-size:var(--text-sm); color:var(--clr-text-muted); max-width:720px; line-height:1.5; }
+.nt-list { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; }
+.nt-row { display:flex; align-items:center; gap:.75rem 1rem; flex-wrap:wrap; padding:.75rem 0; border-top:1px solid var(--clr-border); }
+.nt-what { flex:1 1 260px; min-width:0; }
+.nt-name { font-weight:700; color:var(--clr-text); }
+.nt-meta { font-size:12.5px; color:var(--clr-text-muted); margin-top:2px; }
+.nt-warn { color:#b45309; font-weight:700; }
+.nt-assign { display:flex; align-items:center; gap:.5rem; flex:0 1 auto; }
+.nt-select { height:36px; min-width:200px; font-size:13px; }
+.nt-keep { font-size:12px; color:var(--clr-text-muted); padding:0 .5rem; }
+.nt-card .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+@media (max-width: 640px) {
+  .nt-assign { flex:1 1 100%; }
+  .nt-select { flex:1; min-width:0; height:44px; }
+  .nt-assign .btn, .nt-remove { min-height:44px; }
+}
+</style>
+<?php endif; ?>
 
 <!-- ══ Search & Filter Toolbar ═══════════════════════════════════ -->
 <div class="card p-3 mb-6 flex items-center justify-between gap-4 flex-wrap tt-toolbar" style="border:1px solid var(--clr-border); background:var(--clr-surface); border-radius:14px;">
@@ -1091,6 +1176,22 @@ function removeAssignment(id) {
   }, () => {
     document.getElementById('del-assignment-id').value = id;
     document.getElementById('form-assignment-remove').submit();
+  });
+}
+
+function removeUnassigned(id, label, leavers) {
+  let message = `Take ${label} off the class for this term?`;
+  if (leavers > 0) {
+    message += ` ${leavers} pupil${leavers === 1 ? ' who is' : 's who are'} no longer in the class ${leavers === 1 ? 'has' : 'have'} marks for it; those marks will be deleted too.`;
+  }
+  confirmAction({
+    title: 'Remove subject?',
+    message,
+    confirmText: 'Yes, remove',
+    type: 'danger'
+  }, () => {
+    document.getElementById('del-unassigned-id').value = id;
+    document.getElementById('form-unassigned-remove').submit();
   });
 }
 

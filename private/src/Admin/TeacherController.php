@@ -22,13 +22,15 @@ class TeacherController {
                 'assign_subject' => $this->assignSubject(),
                 'remove_subject' => $this->removeSubject(),
                 'bulk_remove_subjects' => $this->bulkRemoveSubjects(),
+                'remove_unassigned' => $this->removeUnassigned(),
                 default => $this->redirect(),
             };
         }
 
         // Prepare data for view
-        global $teachersList, $classesList, $subjectsList, $assignmentsList, $activeYearName, $activeTermInfo;
-        
+        global $teachersList, $classesList, $subjectsList, $assignmentsList, $activeYearName, $activeTermInfo,
+               $unassignedList;
+
         $activeYear = DB::queryOne("SELECT id, year_name FROM academic_years WHERE is_active = 1 LIMIT 1");
         $activeYearId = $activeYear['id'] ?? null;
         $activeYearName = $activeYear['year_name'] ?? 'None';
@@ -88,6 +90,120 @@ class TeacherController {
              WHERE ay.is_active = 1 AND t.is_active = 1
              ORDER BY sl.sort_order, c.class_name, s.subject_name"
         );
+
+        $unassignedList = self::unassignedSubjects();
+    }
+
+    /**
+     * This term's class subjects with no teacher. They still show on Enter Scores and
+     * count towards the class, but no teacher's list includes them.
+     */
+    public static function unassignedSubjects(): array {
+        $rows = DB::query(
+            "SELECT cs.id, cs.class_id, cs.subject_id, c.class_name, c.section,
+                    s.subject_name, subl.name AS subject_level, (s.level_id <> c.level_id) AS other_level,
+                    (SELECT COUNT(*) FROM class_subjects d JOIN subjects ds ON ds.id = d.subject_id
+                     WHERE d.class_id = cs.class_id AND d.term_id = cs.term_id
+                       AND ds.subject_name = s.subject_name AND d.id <> cs.id) AS same_name
+             FROM class_subjects cs
+             JOIN terms t    ON t.id = cs.term_id AND t.is_active = 1
+             JOIN classes c  ON c.id = cs.class_id
+             JOIN subjects s ON s.id = cs.subject_id
+             JOIN school_levels sl  ON sl.id  = c.level_id
+             JOIN school_levels subl ON subl.id = s.level_id
+             WHERE cs.teacher_id IS NULL
+             ORDER BY sl.sort_order, c.class_name, c.section, s.subject_name"
+        );
+        foreach ($rows as &$r) {
+            $m = self::markCounts((int)$r['id'], (int)$r['class_id']);
+            $r['pupils_with_marks'] = $m['members'];
+            $r['leavers_with_marks'] = $m['leavers'];
+        }
+        unset($r);
+        return $rows;
+    }
+
+    /**
+     * Pupils with any mark (SBA, exam, speed test/mock) on a class subject:
+     * members = active in the class now; leavers = moved on or made inactive.
+     * @return array{members:int, leavers:int}
+     */
+    private static function markCounts(int $classSubjectId, int $classId): array {
+        $row = DB::queryOne(
+            "SELECT COALESCE(SUM(st.current_class_id = ? AND st.status = 'active'), 0) AS members,
+                    COALESCE(SUM(NOT (st.current_class_id <=> ? AND st.status = 'active')), 0) AS leavers
+             FROM (SELECT student_id FROM sba_component_scores WHERE class_subject_id = ?
+                   UNION SELECT student_id FROM exam_scores       WHERE class_subject_id = ?
+                   UNION SELECT student_id FROM assessment_scores WHERE class_subject_id = ?
+                   UNION SELECT student_id FROM computed_scores   WHERE class_subject_id = ?) x
+             JOIN students st ON st.id = x.student_id",
+            [$classId, $classId, $classSubjectId, $classSubjectId, $classSubjectId, $classSubjectId]
+        );
+        return ['members' => (int)($row['members'] ?? 0), 'leavers' => (int)($row['leavers'] ?? 0)];
+    }
+
+    private static function hasAnyMarks(int $classSubjectId): bool {
+        return (bool)DB::queryValue(
+            "SELECT EXISTS(SELECT 1 FROM sba_component_scores WHERE class_subject_id = ?)
+                 OR EXISTS(SELECT 1 FROM exam_scores       WHERE class_subject_id = ?)
+                 OR EXISTS(SELECT 1 FROM computed_scores   WHERE class_subject_id = ?)
+                 OR EXISTS(SELECT 1 FROM assessment_scores WHERE class_subject_id = ?)",
+            [$classSubjectId, $classSubjectId, $classSubjectId, $classSubjectId]
+        );
+    }
+
+    /**
+     * Take a subject with no teacher off a class this term. Allowed when no pupil now
+     * in the class has a mark for it; marks left by pupils who have moved on or left
+     * are deleted with it (they are not used anywhere).
+     */
+    private function removeUnassigned(): void {
+        $id  = (int)($_POST['assignment_id'] ?? 0);
+        $row = DB::queryOne(
+            "SELECT cs.id, cs.class_id, cs.term_id, cs.teacher_id, c.class_name, c.section, s.subject_name
+             FROM class_subjects cs
+             JOIN terms t    ON t.id = cs.term_id AND t.is_active = 1
+             JOIN classes c  ON c.id = cs.class_id
+             JOIN subjects s ON s.id = cs.subject_id
+             WHERE cs.id = ?",
+            [$id]
+        );
+        if (!$row) {
+            Session::flash('error', 'That subject is not part of the current term.');
+            $this->redirect();
+        }
+        $label = trim($row['class_name'] . ' ' . ($row['section'] ?? '')) . ' ' . $row['subject_name'];
+        if ($row['teacher_id']) {
+            Session::flash('error', "{$label} has a teacher. Remove it from the teacher's list instead.");
+            $this->redirect();
+        }
+        $m = self::markCounts($id, (int)$row['class_id']);
+        if ($m['members'] > 0) {
+            $n = $m['members'];
+            Session::flash('error', "{$label} was not removed: {$n} pupil" . ($n === 1 ? '' : 's')
+                . " in the class " . ($n === 1 ? 'has' : 'have') . " marks for it. Assign a teacher instead.");
+            $this->redirect();
+        }
+
+        try {
+            DB::beginTransaction();
+            foreach (['computed_scores', 'sba_component_scores', 'exam_scores', 'assessment_scores'] as $table) {
+                DB::execute("DELETE FROM {$table} WHERE class_subject_id = ?", [$id]);
+            }
+            DB::execute("DELETE FROM class_subjects WHERE id = ? AND teacher_id IS NULL", [$id]);
+            require_once PRIVATE_PATH . '/src/Helpers/ResultCalculator.php';
+            ResultCalculator::compute((int)$row['class_id'], (int)$row['term_id']);
+            Audit::log('subject_removed', 'class_subjects', $id,
+                ['label' => $label, 'leavers_marks' => $m['leavers']], null);
+            DB::commit();
+        } catch (\Throwable $e) {
+            if (DB::inTransaction()) DB::rollBack();
+            Session::flash('error', "{$label} could not be removed: " . $e->getMessage());
+            $this->redirect();
+        }
+        Session::flash('success', "{$label} removed from the class."
+            . ($m['leavers'] ? " Marks of {$m['leavers']} pupil" . ($m['leavers'] === 1 ? '' : 's') . " no longer in the class were deleted with it." : ''));
+        $this->redirect();
     }
 
     private function teacherStore(): void {
@@ -285,13 +401,18 @@ class TeacherController {
 
                         // Subjects may be shared across levels, but a class must never end up
                         // with two subjects of the same name (reports and aggregates key on the name)
-                        $sameName = DB::queryValue(
-                            "SELECT COUNT(*) FROM class_subjects cs JOIN subjects s ON s.id = cs.subject_id
-                             WHERE cs.class_id = ? AND cs.term_id = ? AND s.subject_name = ? AND s.id <> ?",
+                        $sameName = DB::queryOne(
+                            "SELECT sl.name AS level_name, u.full_name AS teacher_name
+                             FROM class_subjects cs JOIN subjects s ON s.id = cs.subject_id
+                             JOIN school_levels sl ON sl.id = s.level_id
+                             LEFT JOIN users u ON u.id = cs.teacher_id
+                             WHERE cs.class_id = ? AND cs.term_id = ? AND s.subject_name = ? AND s.id <> ?
+                             LIMIT 1",
                             [$cid, $termId, $pair['subject_name'], $sid]
                         );
                         if ($sameName) {
-                            $skipped[] = $label;
+                            $skipped[] = "{$label} (it already has the {$sameName['level_name']} version, "
+                                . ($sameName['teacher_name'] ? "taught by {$sameName['teacher_name']}" : 'with no teacher') . ')';
                             continue;
                         }
 
@@ -345,7 +466,8 @@ class TeacherController {
                     Session::flash('success', $flash);
                 }
                 if (!empty($skipped)) {
-                    Session::flash('warning', "Not assigned (the class already has a subject with this name): " . implode(', ', $skipped) . ".");
+                    Session::flash('warning', "Not assigned, because a class can have only one subject of each name: "
+                        . implode('; ', $skipped) . ". Assign that version instead, or remove it first.");
                 }
             } catch (\Throwable $e) {
                 if (DB::inTransaction()) DB::rollBack();
@@ -360,16 +482,11 @@ class TeacherController {
     private function removeSubject(): void {
         $assignmentId = (int)($_POST['assignment_id'] ?? 0);
         if ($assignmentId) {
-            // Check for scores across all relevant tables
-            $hasSba  = (int)DB::queryValue("SELECT COUNT(*) FROM sba_component_scores WHERE class_subject_id = ?", [$assignmentId]);
-            $hasEx   = (int)DB::queryValue("SELECT COUNT(*) FROM exam_scores WHERE class_subject_id = ?", [$assignmentId]);
-            $hasComp = (int)DB::queryValue("SELECT COUNT(*) FROM computed_scores WHERE class_subject_id = ?", [$assignmentId]);
-
-            if ($hasSba > 0 || $hasEx > 0 || $hasComp > 0) {
-                // If scores exist, we cannot delete the record due to FK constraints.
-                // Instead, we NULL out the teacher_id to unassign the teacher.
+            // Marks of any kind (SBA, exam, speed test/mock) keep the subject on the class
+            if (self::hasAnyMarks($assignmentId)) {
                 DB::execute("UPDATE class_subjects SET teacher_id = NULL WHERE id = ?", [$assignmentId]);
-                Session::flash('info', "Teacher unassigned. The subject record was preserved because it contains existing student scores.");
+                Session::flash('info', "Teacher removed. The subject stays on the class because pupils have marks for it; "
+                    . "it is now listed under \"Subjects with no teacher\" at the top of this page.");
             } else {
                 // If no scores exist, we can safely delete the assignment record entirely.
                 DB::execute("DELETE FROM class_subjects WHERE id = ?", [$assignmentId]);
@@ -390,12 +507,8 @@ class TeacherController {
                 $removed = 0;
                 $unassigned = 0;
                 foreach ($assignmentIds as $id) {
-                    // Check for scores across all relevant tables (same logic as removeSubject)
-                    $hasSba  = (int)DB::queryValue("SELECT COUNT(*) FROM sba_component_scores WHERE class_subject_id = ?", [$id]);
-                    $hasEx   = (int)DB::queryValue("SELECT COUNT(*) FROM exam_scores WHERE class_subject_id = ?", [$id]);
-                    $hasComp = (int)DB::queryValue("SELECT COUNT(*) FROM computed_scores WHERE class_subject_id = ?", [$id]);
-
-                    if ($hasSba > 0 || $hasEx > 0 || $hasComp > 0) {
+                    // Same rule as removeSubject: marks keep the subject on the class
+                    if (self::hasAnyMarks($id)) {
                         DB::execute("UPDATE class_subjects SET teacher_id = NULL WHERE id = ?", [$id]);
                         $unassigned++;
                     } else {
@@ -404,7 +517,8 @@ class TeacherController {
                     }
                 }
                 DB::commit();
-                Session::flash('success', "Processed " . ($removed + $unassigned) . " subjects. ($removed deleted, $unassigned unassigned due to existing scores)");
+                Session::flash('success', "Processed " . ($removed + $unassigned) . " subjects: $removed removed"
+                    . ($unassigned ? ", $unassigned kept on the class because pupils have marks (now listed under \"Subjects with no teacher\")" : '') . ".");
             } catch (\Throwable $e) {
                 if (DB::inTransaction()) DB::rollBack();
                 Session::flash('error', "Failed to remove assignments: " . $e->getMessage());

@@ -69,21 +69,36 @@ class Guard {
      * Uses recorded results first, so it stays correct after promotion or graduation.
      */
     public static function termClassId(int $studentId, int $termId): ?int {
+        // Current term: an active pupil is in their class now, even if they were
+        // moved mid-term and still have marks or a result in the old class
         $classId = DB::queryValue(
-            "SELECT class_id FROM student_aggregates WHERE student_id = ? AND term_id = ? LIMIT 1",
+            "SELECT s.current_class_id FROM students s
+             JOIN classes c ON c.id = s.current_class_id
+             JOIN terms t   ON t.id = ? AND t.is_active = 1 AND t.academic_year_id = c.academic_year_id
+             WHERE s.id = ? AND s.status = 'active'",
+            [$termId, $studentId]
+        );
+        if ($classId) return (int)$classId;
+
+        // Otherwise the class holding their result (the fuller one if there are two)
+        $classId = DB::queryValue(
+            "SELECT class_id FROM student_aggregates WHERE student_id = ? AND term_id = ?
+             ORDER BY number_of_subjects DESC, id DESC LIMIT 1",
             [$studentId, $termId]
         );
         if ($classId) return (int)$classId;
 
-        // Fall back to any recorded score for that term
+        // Fall back to any recorded score for that term (the class with the most)
         $classId = DB::queryValue(
             "SELECT cs.class_id FROM class_subjects cs
-             WHERE cs.term_id = ? AND cs.id IN (
+             JOIN (
                  SELECT class_subject_id FROM computed_scores      WHERE student_id = ? AND term_id = ?
-                 UNION SELECT class_subject_id FROM sba_component_scores WHERE student_id = ? AND term_id = ?
-                 UNION SELECT class_subject_id FROM exam_scores          WHERE student_id = ? AND term_id = ?
-             ) LIMIT 1",
-            [$termId, $studentId, $termId, $studentId, $termId, $studentId, $termId]
+                 UNION ALL SELECT class_subject_id FROM sba_component_scores WHERE student_id = ? AND term_id = ?
+                 UNION ALL SELECT class_subject_id FROM exam_scores          WHERE student_id = ? AND term_id = ?
+             ) x ON x.class_subject_id = cs.id
+             WHERE cs.term_id = ?
+             GROUP BY cs.class_id ORDER BY COUNT(*) DESC LIMIT 1",
+            [$studentId, $termId, $studentId, $termId, $studentId, $termId, $termId]
         );
         if ($classId) return (int)$classId;
 

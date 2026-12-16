@@ -270,8 +270,16 @@ $base = defined('APP_BASE') ? APP_BASE : '';
         <p class="text-muted text-sm">You haven't been assigned any classes for score entry this term.</p>
     </div>
   <?php else: ?>
+    <?php
+      // A class showing the same subject twice: label each with its level so they can be told apart
+      $sameNameCount = [];
+      foreach ($assignedBundles as $b) {
+          $k = $b['class_name'] . '|' . $b['section'] . '|' . $b['subject_name'];
+          $sameNameCount[$k] = ($sameNameCount[$k] ?? 0) + 1;
+      }
+    ?>
     <div class="grid" style="grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 1.5rem;">
-      <?php foreach ($assignedBundles as $b): 
+      <?php foreach ($assignedBundles as $b):
           $totalSt    = (int)$b['student_count'];
           $sbaDone    = (int)$b['sba_completed_count'];   // all 4 components entered
           $sbaPartly  = (int)($b['sba_partial_count'] ?? 0); // some, not all, entered
@@ -290,7 +298,22 @@ $base = defined('APP_BASE') ? APP_BASE : '';
           <h3 style="margin:0; font-weight:800; font-size:1.125rem; color:var(--clr-text);">
             <?= htmlspecialchars($b['class_name']) ?><?= $b['section'] ? " ({$b['section']})" : '' ?>
           </h3>
-          <p class="text-muted" style="font-size:13px; margin:0.25rem 0 0;"><?= htmlspecialchars($b['subject_name']) ?></p>
+          <p class="text-muted" style="font-size:13px; margin:0.25rem 0 0;">
+            <?= htmlspecialchars($b['subject_name']) ?>
+            <?php if (($sameNameCount[$b['class_name'] . '|' . $b['section'] . '|' . $b['subject_name']] ?? 0) > 1): ?>
+              <span class="score-card-tag" title="This class has more than one <?= htmlspecialchars($b['subject_name']) ?>"><?= htmlspecialchars($b['subject_level_name'] ?? '') ?> version</span>
+            <?php endif; ?>
+          </p>
+          <?php if (Session::role() === 'admin'): ?>
+            <?php if (!empty($b['teacher_id'])): ?>
+              <p class="score-card-teacher">Teacher: <strong><?= htmlspecialchars($b['teacher_name'] ?? '') ?></strong></p>
+            <?php else: ?>
+              <p class="score-card-teacher is-missing">
+                No teacher assigned ·
+                <a href="<?= $base ?>/admin/teachers#no-teacher">Assign or remove</a>
+              </p>
+            <?php endif; ?>
+          <?php endif; ?>
         </div>
 
         <div style="padding:1.25rem; flex:1;">
@@ -360,6 +383,11 @@ $base = defined('APP_BASE') ? APP_BASE : '';
 /* Plain-language count under each progress bar on the subject cards */
 .score-progress-note { margin:.45rem 0 0; font-size:12px; line-height:1.4; color:var(--clr-text-muted); }
 .score-progress-warn { color:#b45309; font-weight:600; }
+.score-card-tag { display:inline-block; margin-left:.35rem; padding:1px 8px; border-radius:9999px; background:var(--clr-warning-bg); color:#92400e; font-size:11px; font-weight:700; vertical-align:1px; }
+.score-card-teacher { margin:.5rem 0 0; font-size:12.5px; color:var(--clr-text-muted); }
+.score-card-teacher strong { color:var(--clr-text); font-weight:700; }
+.score-card-teacher.is-missing { color:#b45309; font-weight:700; }
+.score-card-teacher.is-missing a { color:var(--clr-primary-700); text-decoration:underline; }
 
 /* Name sort toggle: a clear text label and a finger-sized target */
 .sort-names-btn { min-width:44px; min-height:32px; padding:0 8px; border:1px solid var(--clr-border); border-radius:8px;

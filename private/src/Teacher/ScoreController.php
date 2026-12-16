@@ -280,6 +280,8 @@ class ScoreController
                     s.subject_name,
                     sl.name as level_name,
                     u.full_name as teacher_name,
+                    cs.teacher_id,
+                    subl.name as subject_level_name,
                     (SELECT COUNT(*) FROM students st WHERE st.current_class_id = c.id AND st.status = 'active') as student_count,
                     (SELECT COUNT(*) FROM sba_component_scores scs
                      JOIN students st2 ON scs.student_id = st2.id AND st2.current_class_id = c.id AND st2.status = 'active'
@@ -295,6 +297,7 @@ class ScoreController
                  JOIN classes c ON cs.class_id = c.id
                  JOIN subjects s ON cs.subject_id = s.id
                  JOIN school_levels sl ON c.level_id = sl.id
+                 LEFT JOIN school_levels subl ON s.level_id = subl.id
                  LEFT JOIN users u ON cs.teacher_id = u.id
                  WHERE {$whereSql}
                  ORDER BY c.class_name ASC, s.sort_order ASC",

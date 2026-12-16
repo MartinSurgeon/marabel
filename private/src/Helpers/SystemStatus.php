@@ -133,6 +133,67 @@ class SystemStatus {
         ];
     }
 
+    /**
+     * School data problems in the current term that pages don't show on their own.
+     * Each: key, label, items (plain lines; empty = fine), fix, link (or null).
+     * @return array<int, array{key: string, label: string, items: array<int, string>, fix: string, link: ?string}>
+     */
+    public static function schoolData(): array {
+        $label = fn(array $r) => trim($r['class_name'] . ' ' . ($r['section'] ?? '')) . ' · ' . $r['subject_name'];
+        $run = function (callable $q): ?array {
+            try { return $q(); } catch (Throwable) { return null; }
+        };
+
+        $noTeacher = $run(fn() => array_map(fn($r) => $label($r) . " ({$r['level_name']} subject)", DB::query(
+            "SELECT c.class_name, c.section, s.subject_name, sl.name AS level_name
+             FROM class_subjects cs
+             JOIN terms t    ON t.id = cs.term_id AND t.is_active = 1
+             JOIN classes c  ON c.id = cs.class_id
+             JOIN subjects s ON s.id = cs.subject_id
+             JOIN school_levels sl ON sl.id = s.level_id
+             WHERE cs.teacher_id IS NULL
+             ORDER BY c.class_name, c.section, s.subject_name"
+        )));
+
+        $twice = $run(fn() => array_map(fn($r) => $label($r) . " ({$r['n']} times)", DB::query(
+            "SELECT c.class_name, c.section, s.subject_name, COUNT(*) AS n
+             FROM class_subjects cs
+             JOIN terms t    ON t.id = cs.term_id AND t.is_active = 1
+             JOIN classes c  ON c.id = cs.class_id
+             JOIN subjects s ON s.id = cs.subject_id
+             GROUP BY cs.class_id, c.class_name, c.section, s.subject_name
+             HAVING COUNT(*) > 1
+             ORDER BY c.class_name, c.section"
+        )));
+
+        $leftovers = $run(fn() => array_map(
+            fn($r) => trim($r['class_name'] . ' ' . ($r['section'] ?? '')) . ": {$r['pupils']} pupil" . ($r['pupils'] == 1 ? '' : 's'),
+            DB::query(
+                "SELECT c.class_name, c.section, COUNT(*) AS pupils
+                 FROM student_aggregates sa
+                 JOIN terms t    ON t.id = sa.term_id AND t.is_active = 1
+                 JOIN classes c  ON c.id = sa.class_id
+                 JOIN students s ON s.id = sa.student_id
+                 WHERE NOT (s.current_class_id = sa.class_id AND s.status = 'active')
+                   AND EXISTS (SELECT 1 FROM students m WHERE m.current_class_id = sa.class_id AND m.status = 'active')
+                 GROUP BY sa.class_id, c.class_name, c.section
+                 ORDER BY c.class_name, c.section"
+            )
+        ));
+
+        return [
+            ['key' => 'no_teacher', 'label' => 'Subjects with no teacher', 'items' => $noTeacher,
+             'fix' => 'They show on Enter Scores but no teacher can see them. On the Teachers page, give each one a teacher or remove it.',
+             'link' => '/admin/teachers#no-teacher'],
+            ['key' => 'same_name', 'label' => 'Classes with the same subject twice', 'items' => $twice,
+             'fix' => 'Keep the one with the marks. Remove the other from its teacher on the Teachers page, then remove it under "Subjects with no teacher".',
+             'link' => '/admin/teachers#no-teacher'],
+            ['key' => 'leftovers', 'label' => 'Results left behind by pupils who moved class or left', 'items' => $leftovers,
+             'fix' => 'They add extra report cards to Bulk Print and raise the number in class. Clearing them keeps every mark.',
+             'link' => null],
+        ];
+    }
+
     /** Written by .cpanel.yml on every Git deploy. */
     public static function liveVersion(): string {
         $file = PRIVATE_PATH . '/deployed.txt';

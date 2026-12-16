@@ -49,9 +49,12 @@ class BulkPrintController {
              $this->abort('Results for this class have not been published yet.');
         }
 
-        // Draft previews are recomputed; published results are frozen
+        // Draft previews are recomputed; published results are frozen, except that
+        // pupils who have left the class lose their leftover result in the current term
         if (!$isPublished) {
             ResultCalculator::compute($classId, $termId);
+        } else {
+            ResultCalculator::clearLeavers($classId, $termId);
         }
 
         // 2. Class Info
@@ -77,19 +80,19 @@ class BulkPrintController {
         );
         if (!$term) $this->abort('Term not found.');
 
-        // 4. Students who were in this class for this term (results recorded),
-        //    plus current members during the active term — so past terms
-        //    still print correctly after promotion
+        // 4. Current term: the pupils active in the class now (never pupils who
+        //    have moved on or left). Past terms: whoever has a result saved for
+        //    the class, so they still print correctly after promotion.
         $termIsActive = (int)DB::queryValue("SELECT is_active FROM terms WHERE id = ?", [$termId]);
-        $students = DB::query(
+        $rollIds  = ResultCalculator::rollIds($classId, $termId);
+        $students = $rollIds ? DB::query(
             "SELECT id, student_id_number, full_name, surname, gender,
                     date_of_birth, photo_path
              FROM students
-             WHERE id IN (SELECT student_id FROM student_aggregates WHERE class_id = ? AND term_id = ?)
-                OR (? = 1 AND current_class_id = ? AND status = 'active')
+             WHERE id IN (" . implode(',', array_fill(0, count($rollIds), '?')) . ")
              ORDER BY surname ASC, full_name ASC",
-            [$classId, $termId, $termIsActive, $classId]
-        );
+            $rollIds
+        ) : [];
 
         if (empty($students)) {
             $this->abort('No students found in this class.');

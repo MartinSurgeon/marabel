@@ -238,6 +238,47 @@ is "A remark over 300 characters is rejected" "$(succeeded "$(ft $K teacher_rema
 get form "/teacher/class?id=$C9A" > "$OUT/class.html"
 is "Class teacher page has the quick-remark picker" "$(grep -c 'id="remark-picker"' "$OUT/class.html")" "1"
 
+echo; echo "PUPILS WHO MOVE CLASS, AND SUBJECTS WITH NO TEACHER"
+bulkcount() { get admin "/admin/publish/print?class_id=$1&term_id=$TM" | grep -o '[0-9]* Students Formatted' | grep -o '^[0-9]*'; }
+is "Bulk Print BASIC 8 A has its 2 pupils" "$(bulkcount $C8A)" "2"
+form admin /admin/teachers _action=assign_subject teacher_id=$T1 "class_ids[]=$C8A" "subject_ids[]=$S_SCI"
+SCI8A=$(cs $C8A $S_SCI)
+put subj $KJ $SCI8A class_test 10 > /dev/null
+form admin /admin/teachers _action=remove_subject assignment_id=$SCI8A
+is "Removing a teacher from a subject with marks keeps the subject, with no teacher" "$(q "SELECT IFNULL(teacher_id,'none') FROM class_subjects WHERE id=$SCI8A")" "none"
+get admin /admin/teachers > "$OUT/teachers.html"
+is "Teachers page lists the subject under 'Subjects with no teacher'" "$(grep -c 'id="no-teacher"' "$OUT/teachers.html")" "1"
+get admin /teacher/scores > "$OUT/scores_admin.html"
+ok "Enter Scores tells the admin a subject has no teacher" "$(grep -q 'No teacher assigned' "$OUT/scores_admin.html" && echo 1 || echo 0)"
+form admin /admin/teachers _action=remove_unassigned assignment_id=$SCI8A
+is "A subject with no teacher cannot be removed while a pupil in the class has marks for it" "$(flashed danger)$(q "SELECT COUNT(*) FROM class_subjects WHERE id=$SCI8A")" "11"
+
+# Kojo moves from BASIC 8 A to BASIC 8 B mid-term (and back at the end of this section)
+EXAM_BEFORE=$(q "SELECT COUNT(*) FROM exam_scores")
+q "UPDATE students SET current_class_id=$C8B WHERE id=$KJ"
+get admin /admin/system-check > "$OUT/syscheck.html"
+ok "System Check spots the result he left behind in BASIC 8 A" "$(grep -q 'BASIC 8 A: 1 pupil' "$OUT/syscheck.html" && echo 1 || echo 0)"
+form admin /admin/system-check _action=clear_leftovers
+is "'Clear them' removes it" "$(q "SELECT COUNT(*) FROM student_aggregates WHERE student_id=$KJ AND class_id=$C8A AND term_id=$TM")" "0"
+is "…and keeps every mark" "$(q "SELECT COUNT(*) FROM exam_scores")" "$EXAM_BEFORE"
+is "Bulk Print BASIC 8 A no longer prints a card for him" "$(bulkcount $C8A)" "1"
+is "Bulk Print BASIC 8 B now includes him" "$(bulkcount $C8B)" "3"
+get admin "/report?student=$KJ&term=$TM" > "$OUT/report_moved.html"
+ok "His report card is for BASIC 8 B" "$(grep -q 'BASIC 8 B\|BASIC 8 (B)' "$OUT/report_moved.html" && echo 1 || echo 0)"
+ok "…with BASIC 8 B's number on roll" "$(tr -d '\n' < "$OUT/report_moved.html" | grep -q 'No. on Roll:</td>[[:space:]]*<td class="value">3<' && echo 1 || echo 0)"
+q "INSERT INTO student_aggregates (student_id, class_id, term_id, aggregate_score, number_of_subjects) VALUES ($KJ, $C8A, $TM, 50, 1)"
+is "A leftover result is dropped the next time the class is worked out" "$(bulkcount $C8A)|$(q "SELECT COUNT(*) FROM student_aggregates WHERE student_id=$KJ AND class_id=$C8A AND term_id=$TM")" "1|0"
+form admin /admin/teachers _action=remove_unassigned assignment_id=$SCI8A
+is "Once no pupil in the class has marks for it, the subject can be removed" "$(flashed success)$(q "SELECT COUNT(*) FROM class_subjects WHERE id=$SCI8A")" "10"
+is "…with the marks of the pupil who left" "$(q "SELECT COUNT(*) FROM sba_component_scores WHERE class_subject_id=$SCI8A")" "0"
+q "UPDATE students SET current_class_id=$C8A WHERE id=$KJ"
+is "Back in BASIC 8 A, he is on its Bulk Print again" "$(bulkcount $C8A)" "2"
+form admin /admin/teachers _action=assign_subject teacher_id=$T2 "class_ids[]=$C8A" "subject_ids[]=$S_LOWER"
+ok "A second subject with the same name is refused, naming the version already there" "$(grep -q 'already has the .* version' "$OUT/last.html" && echo 1 || echo 0)"
+get admin /admin/system-check > "$OUT/syscheck.html"
+SC_DATA=$(tr -d '\n' < "$OUT/syscheck.html" | grep -o 'id="sc-data".*id="sc-server"')
+ok "System Check: no subjects without a teacher, no doubles, no leftovers" "$([ -n "$SC_DATA" ] && ! grep -q 'is-bad' <<< "$SC_DATA" && echo 1 || echo 0)"
+
 echo; echo "ADMIN — headmaster remarks, lock, publish"
 get admin "/admin/remarks?class_id=$C9A" > "$OUT/remarks.html"
 is "Remarks class list shows each class once (current year only)" "$(grep -c '<option value="'"$C9A"'"' "$OUT/remarks.html")" "1"
@@ -301,7 +342,11 @@ form admin /admin/years _action=term_store academic_year_id=$Y1 term_number=2 na
 T2=$(q "SELECT id FROM terms WHERE academic_year_id=$Y1 AND term_number=2")
 is "Setting up Term 2 from the checklist goes back to the checklist" "$(grep -c 'Term 2 is set up' "$OUT/last.html" | awk '{print ($1>0)?1:0}')" "1"
 N_TM=$(q "SELECT COUNT(*) FROM class_subjects WHERE term_id=$TM")
+# An old mistake in this term: BASIC 9 A has English twice (the other level's, with no teacher)
+q "INSERT INTO class_subjects (class_id, subject_id, teacher_id, term_id) VALUES ($C9A, $S_LOWER, NULL, $TM)"
 form admin /admin/transition _action=term_transition source_term_id=$TM target_term_id=$T2
+is "Next term: a subject a class has twice is copied once (the one with the teacher)" "$(q "SELECT GROUP_CONCAT(subject_id) FROM class_subjects cs JOIN subjects s ON s.id=cs.subject_id WHERE cs.term_id=$T2 AND cs.class_id=$C9A AND s.subject_name='English Language'")" "$S_ENG"
+q "DELETE FROM class_subjects WHERE class_id=$C9A AND subject_id=$S_LOWER AND term_id=$TM"
 is "Next term: Term 2 becomes current with every subject teacher copied" "$(q "SELECT is_active FROM terms WHERE id=$T2")$(q "SELECT is_active FROM terms WHERE id=$TM")|$(q "SELECT COUNT(*) FROM class_subjects WHERE term_id=$T2")" "10|$N_TM"
 form admin /admin/transition _action=term_transition source_term_id=$TM target_term_id=$T2
 is "Sending the same form twice changes nothing" "$(flashed info)|$(q "SELECT COUNT(*) FROM class_subjects WHERE term_id=$T2")" "1|$N_TM"

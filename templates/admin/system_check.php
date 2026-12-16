@@ -7,7 +7,7 @@
 $pageTitle = 'System Check';
 include __DIR__ . '/../layout/header.php';
 
-global $checkFiles, $checkDb, $checkServer, $recentErrors, $errorLogPath, $telegramReady;
+global $checkFiles, $checkDb, $checkData, $checkServer, $recentErrors, $errorLogPath, $telegramReady;
 $h = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
 
 $files          = $checkFiles ?? [];
@@ -16,7 +16,9 @@ $dbChecks       = $checkDb ?? [];
 $dbProblems     = array_values(array_filter($dbChecks, fn($d) => $d['ok'] === false));
 $serverChecks   = $checkServer ?? [];
 $serverProblems = array_values(array_filter($serverChecks, fn($s) => !$s['ok']));
-$problemCount   = count($missingFiles) + count($dbProblems) + count($serverProblems);
+$dataChecks     = $checkData ?? [];
+$dataProblems   = array_values(array_filter($dataChecks, fn($d) => !empty($d['items'])));
+$problemCount   = count($missingFiles) + count($dbProblems) + count($serverProblems) + count($dataProblems);
 $errors         = $recentErrors ?? [];
 
 $tick  = '<span class="sc-ok" aria-label="OK">✓</span>';
@@ -36,7 +38,7 @@ $cross = '<span class="sc-bad" aria-label="Problem">✕</span>';
 
 <?php if ($problemCount === 0): ?>
 <div class="alert alert-success sc-summary" role="status">
-  <strong>Everything is in place.</strong> All files are on the server and every database update has been run.
+  <strong>Everything is in place.</strong> All files are on the server, every database update has been run and this term's school data looks right.
 </div>
 <?php else: ?>
 <div class="alert alert-danger sc-summary" role="alert">
@@ -84,6 +86,41 @@ $cross = '<span class="sc-bad" aria-label="Problem">✕</span>';
         <?= $h($d['label']) ?>
         <?php if ($d['ok'] === false): ?><div class="sc-note">Run <code><?= $h($d['fix']) ?></code></div><?php endif; ?>
         <?php if ($d['ok'] === null): ?><div class="sc-note">Could not check on this server.</div><?php endif; ?>
+      </div>
+    </li>
+    <?php endforeach; ?>
+  </ul>
+</section>
+
+<!-- ── School data ───────────────────────────────────────────── -->
+<section class="card sc-card" aria-labelledby="sc-data-title" id="sc-data">
+  <h2 class="sc-h2" id="sc-data-title">School data this term</h2>
+  <ul class="sc-list">
+    <?php foreach ($dataChecks as $d):
+      $items = $d['items'];
+      $bad   = !empty($items);
+    ?>
+    <li class="sc-row <?= $bad ? 'is-bad' : '' ?>">
+      <?= $items === null ? '<span class="sc-unknown" aria-label="Unknown">?</span>' : ($bad ? $cross : $tick) ?>
+      <div class="sc-grow">
+        <?= $h($d['label']) ?><?= $bad ? ': <strong>' . count($items) . '</strong>' : '' ?>
+        <?php if ($items === null): ?><div class="sc-note">Could not check on this server.</div><?php endif; ?>
+        <?php if ($bad): ?>
+          <div class="sc-note"><?= $h($d['fix']) ?></div>
+          <ul class="sc-items">
+            <?php foreach (array_slice($items, 0, 12) as $line): ?><li><?= $h($line) ?></li><?php endforeach; ?>
+            <?php if (count($items) > 12): ?><li>… and <?= count($items) - 12 ?> more</li><?php endif; ?>
+          </ul>
+          <?php if ($d['key'] === 'leftovers'): ?>
+            <form method="POST" action="" class="sc-inline-form">
+              <?= CSRF::field() ?>
+              <input type="hidden" name="_action" value="clear_leftovers">
+              <button type="submit" class="btn btn-primary btn-sm">Clear them</button>
+            </form>
+          <?php elseif (!empty($d['link'])): ?>
+            <a class="btn btn-secondary btn-sm sc-inline-form" href="<?= (defined('APP_BASE') ? APP_BASE : '') . $h($d['link']) ?>">Open the Teachers page</a>
+          <?php endif; ?>
+        <?php endif; ?>
       </div>
     </li>
     <?php endforeach; ?>
@@ -143,6 +180,9 @@ $cross = '<span class="sc-bad" aria-label="Problem">✕</span>';
 .sc-unknown { background:var(--clr-warning-bg); color:#92400e; }
 .sc-path { font-family:var(--font-mono); font-size:12.5px; overflow-wrap:anywhere; }
 .sc-note { margin-top:.15rem; font-size:12.5px; color:var(--clr-text-muted); }
+.sc-grow { flex:1; min-width:0; }
+.sc-items { margin:.4rem 0 0; padding-left:1.1rem; font-size:12.5px; line-height:1.55; color:var(--clr-text); }
+.sc-inline-form { display:inline-flex; margin-top:.6rem; }
 .sc-details { margin-top:.9rem; font-size:var(--text-sm); }
 .sc-details summary { cursor:pointer; color:var(--clr-primary-700); font-weight:600; }
 .sc-errors { margin:0; padding-left:1.25rem; display:flex; flex-direction:column; gap:.5rem; }

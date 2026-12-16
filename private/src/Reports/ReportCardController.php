@@ -100,8 +100,8 @@ class ReportCardController {
             ResultCalculator::compute($student['class_id'], $termId);
         }
 
-        // ── 4. Subject Scores ──────────────────────────────────────────
-
+        // ── 4. Subject Scores (this class only: a pupil who moved class mid-term
+        //       may still have marks in the old one) ─────────────────────
         $scores = DB::query(
             "SELECT sub.subject_name, sub.subject_code,
                     cs2.class_score, cs2.exam_score, cs2.overall_total,
@@ -109,24 +109,21 @@ class ReportCardController {
              FROM computed_scores cs2
              JOIN class_subjects cs ON cs.id = cs2.class_subject_id
              JOIN subjects sub ON sub.id = cs.subject_id
-             WHERE cs2.student_id = ? AND cs2.term_id = ?
+             WHERE cs2.student_id = ? AND cs2.term_id = ? AND cs.class_id = ?
              ORDER BY sub.sort_order, sub.subject_name",
-            [$studentId, $termId]
+            [$studentId, $termId, $student['class_id']]
         );
 
         // ── 5. Aggregate / Class Position ─────────────────────────────
         $aggregate = DB::queryOne(
             "SELECT aggregate_score, class_position, number_of_subjects, aggregate_grade
              FROM student_aggregates
-             WHERE student_id = ? AND term_id = ?",
-            [$studentId, $termId]
+             WHERE student_id = ? AND class_id = ? AND term_id = ?",
+            [$studentId, $student['class_id'], $termId]
         );
 
-        // Class size (for context)
-        $classSize = DB::queryOne(
-            "SELECT COUNT(*) as cnt FROM student_aggregates WHERE class_id = ? AND term_id = ?",
-            [$student['class_id'], $termId]
-        )['cnt'] ?? 0;
+        // Number in class: the current members this term, the saved results in past terms
+        $classSize = $student['class_id'] ? count(ResultCalculator::rollIds((int)$student['class_id'], $termId)) : 0;
 
         // ── 6. Remarks ────────────────────────────────────────────────
         $remarks = DB::queryOne(

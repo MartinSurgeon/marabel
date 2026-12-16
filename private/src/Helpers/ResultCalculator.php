@@ -21,6 +21,12 @@ class ResultCalculator {
             "SELECT id FROM students WHERE current_class_id = ? AND status = 'active'",
             [$classId]
         );
+        if (!empty($students)) {
+            // Pupils who left the class this term (moved or made inactive) must not keep a
+            // result here: Bulk Print and "number in class" are built from these rows.
+            // Their marks stay; only the worked-out results are dropped.
+            self::clearLeavers($classId, $termId);
+        }
         if (empty($students)) {
             // The class has moved on (promotion/graduation): use who was scored in it that term
             $students = DB::query(
@@ -162,8 +168,8 @@ class ResultCalculator {
             } else {
                 // If no valid subject scores exist for this student, remove stale aggregate
                 DB::execute(
-                    "DELETE FROM student_aggregates WHERE student_id = ? AND term_id = ?",
-                    [$sid, $termId]
+                    "DELETE FROM student_aggregates WHERE student_id = ? AND class_id = ? AND term_id = ?",
+                    [$sid, $classId, $termId]
                 );
             }
         }
@@ -208,5 +214,86 @@ class ResultCalculator {
                 );
             }
         }
+    }
+
+    public static function termIsActive(int $termId): bool {
+        return (int)DB::queryValue("SELECT is_active FROM terms WHERE id = ?", [$termId]) === 1;
+    }
+
+    /**
+     * Who belongs on this class's report cards for the term.
+     * Current term: the pupils active in the class now. Past terms (or a class whose
+     * pupils have all moved on): whoever has a result saved for the class.
+     * @return int[]
+     */
+    public static function rollIds(int $classId, int $termId): array {
+        if (self::termIsActive($termId)) {
+            $ids = array_map('intval', array_column(DB::query(
+                "SELECT id FROM students WHERE current_class_id = ? AND status = 'active'",
+                [$classId]
+            ), 'id'));
+            if ($ids) return $ids;
+        }
+        return array_map('intval', array_column(DB::query(
+            "SELECT student_id FROM student_aggregates WHERE class_id = ? AND term_id = ?",
+            [$classId, $termId]
+        ), 'student_id'));
+    }
+
+    /**
+     * Drop the worked-out results (never the marks) of pupils who are no longer
+     * active in the class. Current term only: in past terms they were members.
+     * @return int number of pupils whose results were dropped
+     */
+    public static function clearLeavers(int $classId, int $termId): int {
+        if (!self::termIsActive($termId)) return 0;
+        $members = (int)DB::queryValue(
+            "SELECT COUNT(*) FROM students WHERE current_class_id = ? AND status = 'active'",
+            [$classId]
+        );
+        if ($members === 0) return 0;   // the class has moved on: its results are history
+
+        $notMember = "NOT EXISTS (SELECT 1 FROM students st
+                                  WHERE st.id = %s AND st.current_class_id = ? AND st.status = 'active')";
+        $pupils = (int)DB::queryValue(
+            "SELECT COUNT(*) FROM student_aggregates sa
+             WHERE sa.class_id = ? AND sa.term_id = ? AND " . sprintf($notMember, 'sa.student_id'),
+            [$classId, $termId, $classId]
+        );
+        DB::execute(
+            "DELETE sa FROM student_aggregates sa
+             WHERE sa.class_id = ? AND sa.term_id = ? AND " . sprintf($notMember, 'sa.student_id'),
+            [$classId, $termId, $classId]
+        );
+        DB::execute(
+            "DELETE c FROM computed_scores c
+             JOIN class_subjects cs ON cs.id = c.class_subject_id
+             WHERE cs.class_id = ? AND c.term_id = ? AND " . sprintf($notMember, 'c.student_id'),
+            [$classId, $termId, $classId]
+        );
+        return $pupils;
+    }
+
+    /**
+     * Current-term classes that still hold results for pupils no longer in them.
+     * @return array<int, array{class_id:int, term_id:int, label:string, pupils:int}>
+     */
+    public static function leftoverResults(): array {
+        return array_map(fn($r) => [
+            'class_id' => (int)$r['class_id'],
+            'term_id'  => (int)$r['term_id'],
+            'label'    => trim($r['class_name'] . ' ' . ($r['section'] ?? '')),
+            'pupils'   => (int)$r['pupils'],
+        ], DB::query(
+            "SELECT sa.class_id, sa.term_id, c.class_name, c.section, COUNT(*) AS pupils
+             FROM student_aggregates sa
+             JOIN terms t    ON t.id = sa.term_id AND t.is_active = 1
+             JOIN classes c  ON c.id = sa.class_id
+             JOIN students s ON s.id = sa.student_id
+             WHERE NOT (s.current_class_id = sa.class_id AND s.status = 'active')
+               AND EXISTS (SELECT 1 FROM students m WHERE m.current_class_id = sa.class_id AND m.status = 'active')
+             GROUP BY sa.class_id, sa.term_id, c.class_name, c.section
+             ORDER BY c.class_name, c.section"
+        ));
     }
 }

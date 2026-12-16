@@ -98,17 +98,17 @@ class PortalController {
                      FROM computed_scores cs2
                      JOIN class_subjects cs ON cs.id = cs2.class_subject_id
                      JOIN subjects s ON s.id = cs.subject_id
-                     WHERE cs2.student_id = ? AND cs2.term_id = ?
+                     WHERE cs2.student_id = ? AND cs2.term_id = ? AND cs.class_id = ?
                      ORDER BY s.subject_name",
-                    [$sid, $term['id']]
+                    [$sid, $term['id'], $termClassId]
                 );
 
                 // Aggregate + class position
                 $aggregate = DB::queryOne(
                     "SELECT aggregate_score, class_position, number_of_subjects, aggregate_grade
                      FROM student_aggregates
-                     WHERE student_id = ? AND term_id = ?",
-                    [$sid, $term['id']]
+                     WHERE student_id = ? AND class_id = ? AND term_id = ?",
+                    [$sid, $termClassId, $term['id']]
                 );
 
                 // Teacher remarks

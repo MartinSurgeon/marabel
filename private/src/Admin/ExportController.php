@@ -364,6 +364,8 @@ class ExportController
             DB::query("SELECT DISTINCT class_id FROM student_aggregates WHERE term_id = ?", [$termId]), 'class_id'
         )));
         foreach ($classIds as $cid) {
+            // Current term: no leftover results for pupils who have left the class
+            ResultCalculator::clearLeavers($cid, $termId);
             if (!isset($published[$cid]) && !isset($done[$cid])) {
                 ResultCalculator::compute($cid, $termId);
             }
@@ -672,6 +674,18 @@ class ExportController
         }
         foreach (DB::query("SELECT student_id, class_id FROM student_aggregates WHERE term_id = ?", [$termId]) as $r) {
             $map[(int)$r['student_id']] = (int)$r['class_id'];
+        }
+        // Current term: an active child is in their class now, even if they were
+        // moved mid-term and still have marks in the old class
+        if (!empty($term['is_active'])) {
+            foreach (DB::query(
+                "SELECT s.id, s.current_class_id FROM students s
+                 JOIN classes c ON c.id = s.current_class_id
+                 WHERE s.status = 'active' AND c.academic_year_id = ?",
+                [$term['academic_year_id']]
+            ) as $r) {
+                $map[(int)$r['id']] = (int)$r['current_class_id'];
+            }
         }
         return $map;
     }

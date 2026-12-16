@@ -343,11 +343,7 @@ class TransitionController {
 
         DB::beginTransaction();
         try {
-            $copied = DB::execute(
-                "INSERT IGNORE INTO class_subjects (class_id, subject_id, teacher_id, term_id)
-                 SELECT class_id, subject_id, teacher_id, ? FROM class_subjects WHERE term_id = ?",
-                [$target['id'], $cur['id']]
-            );
+            $copied = $this->copyAssignments((int)$cur['id'], (int)$target['id']);
             $this->makeCurrent((int)$target['id'], (int)$cur['academic_year_id']);
 
             $label = "{$target['name']} · {$cur['year_name']}";
@@ -444,15 +440,7 @@ class TransitionController {
             $copied  = 0;
             $srcTerm = $this->assignmentSource($cur);
             if ($srcTerm) {
-                foreach (DB::query("SELECT class_id, subject_id, teacher_id FROM class_subjects WHERE term_id = ?", [$srcTerm['id']]) as $a) {
-                    $newCid = $classMap[(int)$a['class_id']] ?? null;
-                    if ($newCid) {
-                        $copied += DB::execute(
-                            "INSERT IGNORE INTO class_subjects (class_id, subject_id, teacher_id, term_id) VALUES (?, ?, ?, ?)",
-                            [$newCid, $a['subject_id'], $a['teacher_id'], $targetTermId]
-                        );
-                    }
-                }
+                $copied = $this->copyAssignments((int)$srcTerm['id'], (int)$targetTermId, $classMap);
             }
 
             // 4. The new year's Term 1 becomes current
@@ -516,6 +504,46 @@ class TransitionController {
             [$targetYearId, $name, $name, $section]
         );
         return count($matches) === 1 ? (int)$matches[0]['id'] : null;
+    }
+
+    /**
+     * Copy subject teachers from one term to another. $classMap (old class id => new
+     * class id) is for a new year; without it classes stay the same.
+     * A class never gets two subjects of the same name: if the source term had
+     * that mistake, the copy keeps the one with a teacher, then the one that
+     * belongs to the class's own level.
+     */
+    private function copyAssignments(int $srcTermId, int $targetTermId, ?array $classMap = null): int {
+        $taken = [];   // [class id][lower-case subject name] => true
+        foreach (DB::query(
+            "SELECT cs.class_id, s.subject_name FROM class_subjects cs
+             JOIN subjects s ON s.id = cs.subject_id WHERE cs.term_id = ?",
+            [$targetTermId]
+        ) as $r) {
+            $taken[(int)$r['class_id']][mb_strtolower(trim($r['subject_name']))] = true;
+        }
+
+        $copied = 0;
+        foreach (DB::query(
+            "SELECT cs.class_id, cs.subject_id, cs.teacher_id, s.subject_name
+             FROM class_subjects cs
+             JOIN subjects s ON s.id = cs.subject_id
+             JOIN classes c  ON c.id = cs.class_id
+             WHERE cs.term_id = ?
+             ORDER BY cs.class_id, (cs.teacher_id IS NOT NULL) DESC, (s.level_id = c.level_id) DESC, cs.id",
+            [$srcTermId]
+        ) as $a) {
+            $cid = $classMap === null ? (int)$a['class_id'] : ($classMap[(int)$a['class_id']] ?? null);
+            if (!$cid) continue;
+            $name = mb_strtolower(trim($a['subject_name']));
+            if (isset($taken[$cid][$name])) continue;
+            $taken[$cid][$name] = true;
+            $copied += DB::execute(
+                "INSERT IGNORE INTO class_subjects (class_id, subject_id, teacher_id, term_id) VALUES (?, ?, ?, ?)",
+                [$cid, $a['subject_id'], $a['teacher_id'], $targetTermId]
+            );
+        }
+        return $copied;
     }
 
     private function firstBlock(array $plan): string {
